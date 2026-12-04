@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TAGS, TAG_BY_ID } from '../catalog.js';
 import {
-    bootState, targetsFor, randomSelection, snapshotSelection, readTitle, readBeats,
+    bootState, targetsFor, randomSelection, snapshotSelection, readTitle, readPlot,
     timeline, stampMessage, nextBeat, activeEffects,
 } from '../engine.js';
 
@@ -61,14 +61,24 @@ test('gender-sensitive effects and solo variants resolve independently', () => {
 test('chat title and plot output honor the word cap and slot order', () => {
     assert.equal(readTitle('Title: one two three four five six seven eight nine ten eleven'), 'one two three four five six seven eight nine ten');
     const input = snapshotSelection([selected('glasses'), selected('ahegao')]);
-    const beats = readBeats('{"beats":[{"slot":1,"text":"First","trigger":"ignore","cooldown":5},{"slot":2,"text":"Second","trigger":"later","cooldown":20}]}', input);
+    const { synopsis, beats } = readPlot('{"synopsis":"The door opens.","beats":[{"slot":1,"trigger":"ignore","cooldown":5},{"slot":2,"trigger":"later","cooldown":20}]}', input);
+    assert.equal(synopsis, 'The door opens.');
     assert.deepEqual(beats.map(beat => beat.cooldown), [5, 20]);
     for (const cooldown of [-1, 21, 5.5]) {
-        assert.throws(() => readBeats(JSON.stringify({ beats: [{ slot: 1, text: 'First', cooldown }] }), input.slice(0, 1)), /invalid plot format/);
+        assert.throws(() => readPlot(JSON.stringify({ synopsis: 'The door opens.', beats: [{ slot: 1, cooldown }] }), input.slice(0, 1)), /invalid plot format/);
     }
     assert.equal(beats[0].trigger, '');
     assert.equal(beats[1].trigger, 'later');
-    assert.throws(() => readBeats('{"beats":[{"slot":2,"text":"First"},{"slot":1,"text":"Second"}]}', input), /invalid plot format/);
+    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":1}]}', input), /invalid plot format/);
+});
+
+test('one listing paragraph can schedule seven tags without a paragraph per tag', () => {
+    const selection = snapshotSelection(['glasses','filming','maid','elf','crying','stockings','time-stop'].map(id => selected(id)));
+    const synopsis = 'Two rival hosts book the same suite for a private audition. The casting sheet lists them as partners.';
+    const output = {synopsis, beats:selection.map((_, index) => ({slot:index + 1, cooldown:index}))};
+    const plot = readPlot(JSON.stringify(output), selection);
+    assert.equal(plot.synopsis, synopsis);
+    assert.deepEqual(plot.beats.map(beat => beat.cooldown), [0,1,2,3,4,5,6]);
 });
 
 test('effects follow the active swipe and cooldown counts completed replies', () => {

@@ -19,7 +19,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         ctx, listeners, secrets: {}, events: new Proxy({}, { get: (_, property) => property }),
         async generate(request) {
             requests.push(request);
-            return '{"beats":[{"slot":1,"text":"The light catches the new frames.","trigger":"","cooldown":0},{"slot":2,"text":"The next effect occurs when the clue is discovered.","trigger":"the clue is discovered","cooldown":6}]}';
+            return '{"synopsis":"The light catches the new frames. Rin takes the case back to its owner to collect the reward.","beats":[{"slot":1,"cooldown":0},{"slot":2,"trigger":"the clue is discovered","cooldown":6}]}';
         },
         mount(api) { this.panel = api; return { refresh() {}, status() {} }; },
     };
@@ -95,14 +95,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 2048);
         assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, 'Start with the letter.');
-        assert.match(requests[0].systemPrompt, /one continuous synopsis/);
+        assert.match(requests[0].systemPrompt, /listing description for an adult video/);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
-        assert.match(firstPlot, /light catches/);
+        assert.equal(firstPlot, 'The light catches the new frames. Rin takes the case back to its owner to collect the reward.');
+        assert.equal(view().state.plotDraft, firstPlot);
+        assert.deepEqual(JSON.parse(requests[0].prompt[0].content).slots.map(slot => slot.tag), ['glasses','filming']);
         const generate = fixture.generate;
         const output = await generate.call(fixture, {});
         for (const [response, error] of [
             ['<think>Making a plan</think>' + output, /invalid plot format/],
+            [JSON.stringify({beats:JSON.parse(output).beats}), /invalid plot format/],
+            [JSON.stringify({...JSON.parse(output), synopsis:'I cannot write this plot.'}), /invalid plot format/],
             ['I cannot help with this request.', /invalid plot format/],
             [{choices:[{message:{content:output},finish_reason:'length'}]}, /500 tokens/],
             [{choices:[{message:{content:output}}],usage:{completion_tokens:501}}, /500 tokens/],
@@ -370,7 +374,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         fixture.imageRequest = async request => {
             assert.equal(request.model,'model-A');
             const slots = JSON.parse(request.messages[1].content).slots;
-            return {choices:[{message:{content:JSON.stringify({beats:slots.map(({slot}) => ({slot,text:'The door opens.',cooldown:0}))})}}]};
+            return {choices:[{message:{content:JSON.stringify({synopsis:'The door opens.',beats:slots.map(({slot}) => ({slot,cooldown:0}))})}}]};
         };
         await handle('generate');
         assert.equal(prefs.model,'model-A');

@@ -106,24 +106,26 @@ function cleanOutput(output) {
     return String(output ?? '').replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '').trim();
 }
 
-export function readBeats(output, input) {
+export function readPlot(output, input) {
     const invalid = () => new Error('The model returned an invalid plot format.');
     let parsed;
     try { parsed = JSON.parse(String(output).trim()); } catch { throw invalid(); }
     const unacceptable = /<\/?(?:think|thinking|reasoning|analysis)\b|^(?:as an ai\b|(?:i['’]m sorry[, .!]*(?:but )?)?i (?:cannot|can['’]t|am unable to) (?:assist|help|comply|generate|write|provide|fulfill)|(?:извините[, .!]*(?:но )?)?я не могу (?:помочь|выполнить (?:этот|ваш) запрос|создать такой|написать такой)|(?:analysis|reasoning|chain of thought)\s*:)/i;
-    if (!Array.isArray(parsed?.beats) || parsed.beats.length !== input.length || Object.keys(parsed).some(k => k !== 'beats')) throw invalid();
-    return input.map((item, index) => {
+    const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim() : '';
+    if (!synopsis || unacceptable.test(synopsis)) throw invalid();
+    if (!Array.isArray(parsed.beats) || parsed.beats.length !== input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
+    const beats = input.map((item, index) => {
         const raw = parsed.beats[index];
-        if (raw?.slot !== index + 1 || typeof raw.text !== 'string' || !raw.text.trim()
-            || unacceptable.test(raw.text.trim()) || (raw.trigger != null && typeof raw.trigger !== 'string')
-            || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','text','trigger','cooldown'].includes(k))) throw invalid();
+        if (raw?.slot !== index + 1 || (raw.trigger != null && typeof raw.trigger !== 'string')
+            || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','trigger','cooldown'].includes(k))) throw invalid();
         const tag = TAG_BY_ID.get(item.id);
         if (raw.cooldown != null && (!Number.isInteger(raw.cooldown) || raw.cooldown < 0 || raw.cooldown > 20)) {
             throw invalid();
         }
-        return { ...item, text: raw.text.trim(), cooldown: raw.cooldown ?? 0,
+        return { ...item, cooldown: raw.cooldown ?? 0,
             trigger: tag.conditional ? String(raw.trigger ?? '').trim() : '' };
     });
+    return { synopsis: synopsis.replace(/\s+/g, ' '), beats };
 }
 
 function messageStamp(message) {

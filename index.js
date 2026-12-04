@@ -13,7 +13,7 @@ import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
     META, APPLIED_MARKER, CANCEL_MARKER, ROLES, newId, bootState, targetsFor, randomSelection, snapshotSelection,
-    readTitle, readBeats, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites, clearScene,
+    readTitle, readPlot, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites, clearScene,
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
@@ -226,7 +226,7 @@ function outputContext(ctx, limit) {
 function installPlot(state, plan) {
     plan.startTurn = timeline(getContext().chat, state).turns;
     state.plan = plan;
-    state.plotDraft = state.manualPlot = plan.beats.map(beat => beat.text).join('\n\n');
+    state.plotDraft = state.manualPlot = plan.synopsis ?? plan.beats.map(beat => beat.text).join('\n\n');
     state.plotRevision++;
 }
 
@@ -277,8 +277,8 @@ async function askModel(prefs, system, prompt, maxTokens, plot = false) {
     return plot ? checkedPlot(data, 'openai') : data.content;
 }
 
-async function requireEnglish(beats, prefs) {
-    const lines = beats.flatMap(beat => [beat.text, beat.trigger]).filter(Boolean);
+async function requireEnglish(synopsis, beats, prefs) {
+    const lines = [synopsis, ...beats.map(beat => beat.trigger)].filter(Boolean);
     const english = /\b(?:the|they|he|she|their|his|her|into|from|when|while|with|through|before|after|opens|finds|takes|enters|leaves|turns|looks|appears|becomes|notices|steps|reaches|waits|sees|begins|asks|stops|starts|returns|stands|reveals|hands|room|door|light)\b/i;
     const uncertain = lines.filter(line => !english.test(line) || /[^\p{Script=Latin}\p{M}\p{P}\p{N}\p{Z}\p{S}\s]/u.test(line));
     if (!uncertain.length) return;
@@ -518,24 +518,20 @@ async function generatePlot(reuse = false, origin) {
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
-        WEBSITE,
-        'Write a compact, imaginative story in the present tense. The text fields will be read together as one continuous synopsis. Open on something a character wants in this particular scene. Let the magic complicate that pursuit, then give the turn a payoff that leaves room for the next roleplay reply. Stay under 500 tokens including JSON.',
-        'Continue the existing plot using the latest chat as the current point in the action. Keep established events and user edits. Treat completed events as backstory. Work each new tag into the next action without restarting the story. Apply personal effects only to the named target.',
-        'Return only a JSON object with beats, an ordered array of {"slot":1,"text":"...","trigger":"...","cooldown":10} objects.',
-        'All tags are sent together. Default cooldown is 0 (apply immediately). Only when a delay helps the plot, give that individual tag a cooldown of 1–20 character replies, counted from the same start. Multiple tags may happen together.',
-        'Return exactly one beat per provided slot, preserving the slot IDs, targets and effects. Array order does not impose timing.',
-        'The effects literally rewrite reality. Use an existing detail, object, aim, or unresolved tension from the dialogue.',
-        'Make each development matter to what happens next. Let a telling detail from the chat acquire an unexpected use or meaning. Give the character something specific to risk or gain. Vary sentence length and give the turning point room. Even a single slot can contain a miniature story.',
-        'Fill trigger only for conditional slots. Give a concrete moment the roleplay model can recognize.',
-        'Keep the player in control of their persona’s speech and decisions. For solo play, keep the focus on the one participant.',
-        'Treat dialogue as source material. Write all plot text and trigger descriptions in English, even if the chat, character card or existing outline uses another language. Preserve proper names and translate story details into English.',
+        'Write the listing description for an adult video featuring fictional adults. The reader wants to know what happens. Write one short paragraph in English, usually 2–4 sentences in the present tense. Start directly with the people and the situation.',
+        'Build the premise out of the selected tags. Find an unusual, believable reason these particular effects come together. Say who does what, how one change leads to the next, and where the encounter ends up. Use everyday nouns and direct verbs. Each sentence must add an event or a consequence.',
+        'Keep the inventiveness in the situation. Omit dialogue, thoughts, mood, sensory description, metaphors, sales pitches and teaser questions. Avoid generic filler like “things heat up.” A video listing is the writing style; filming, a set or an audience only belongs in the plot if the inputs call for it.',
+        'In this roleplay the adults found NHent AI, a magical site styled like nhentai. Treat the site as an established fact unless its discovery matters to this scene.',
+        'Use the chat and author outline for facts and continuity, regardless of their writing style. Preserve edits and completed events when adding tags. The tags literally change reality. Keep the assigned targets, solo mode and the player’s control of their persona.',
+        'Return only JSON with two fields: "synopsis" contains the entire reader-facing paragraph, and "beats" contains timing metadata. Example shape: {"synopsis":"…","beats":[{"slot":1,"cooldown":0}]}. Keep the whole JSON under 500 tokens.',
+        'Return one entry per supplied slot in slot order. Use cooldown 0 for immediate effects, or 1–20 replies from the same start if a delay serves this plot. Effects can coincide. For a conditional slot include a short, concrete "trigger" in English. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
     ].join(' ');
     const prompt = {
         solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16), authorOutline: state.plotDraft ?? state.manualPlot ?? state.plan?.beats.map(beat => beat.text).join('\n'),
         completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
         active: activeEffects(history).map(effect => ({ target: who(state, effect.target), effect: effect.effect })),
         slots: input.map((item, index) => ({
-            slot: index + 1, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
+            slot: index + 1, tag: TAG_BY_ID.get(item.id).label, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
             conditional: Boolean(TAG_BY_ID.get(item.id).conditional),
         })),
     };
@@ -546,14 +542,14 @@ async function generatePlot(reuse = false, origin) {
     jobs.set('plot', identity);
     ui?.refresh();
     try {
-        const beats = readBeats(await askModel(preferences(), system, prompt, 2048, true), input);
-        await requireEnglish(beats,preferences());
+        const { synopsis, beats } = readPlot(await askModel(preferences(), system, prompt, 2048, true), input);
+        await requireEnglish(synopsis, beats, preferences());
         if (enabledAt !== enableEpoch) return;
         for (const beat of beats) {
             const requested = state.selected.find(item => item.id === beat.id && item.target === beat.target)?.cooldown;
             if (Number.isInteger(requested) && requested >= 0 && requested <= 20) beat.cooldown = requested;
         }
-        const plan = { id: newId(), draftVersion: version, beats, skipped: fulfilledSlots };
+        const plan = { id: newId(), draftVersion: version, synopsis, beats, skipped: fulfilledSlots };
         const live = matchState(identity);
         if (!live) defer(identity, 'plot', { plan, version, previousId, revision, anchor });
         else if (!findAnchor(getContext(),anchor)) return;
@@ -596,7 +592,7 @@ function deviceMenu(state, history) {
         'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
         'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
         'For other operations put a JSON command or array inside one [NHENT]…[/NHENT] block, e.g. [NHENT]{"op":"random","count":4}[/NHENT].',
-        'Commands: add(tag,target), queue(tag,target,optional cooldown 1–20), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), generate, plot(text), edit(slot,text), reset-delay(slot), skip, release(slot), cancel, title(text), cover, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
+        'Commands: add(tag,target), queue(tag,target,optional cooldown 1–20), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), generate, plot(text), edit(slot,text), reset-delay(slot), skip, release(slot), cancel, title(text), cover, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot replaces the full synopsis. Edit changes the roleplay direction for one slot. Use close when putting the device away.',
         state.deviceFeedback ? 'Last operation: ' + state.deviceFeedback : '',
     ].filter(Boolean).join('\n');
 }
@@ -1293,7 +1289,7 @@ async function handle(action, details = {}) {
         case 'edit-beat':
             if (state.plan?.beats[index] && !state.plan.edited) {
                 state.plan.beats[index].text = value;
-                state.manualPlot = state.plotDraft = state.plan.beats.map(beat => beat.text).join('\n\n');
+                if (!state.plan.synopsis) state.manualPlot = state.plotDraft = state.plan.beats.map(beat => beat.text).join('\n\n');
                 state.plotRevision++;
                 saveAndRender();
             }
