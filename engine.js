@@ -13,7 +13,7 @@ export function bootState(subjects, createdAt) {
     return {
         version: 1, id: newId(), epoch: newId(), subjects, createdAt,
         title: '', titleStatus: 'new', solo: '', selected: [], reaction: null,
-        draftVersion: 0, plan: null, plotDraft: '', manualPlot: '', aware: true, released: [],
+        draftVersion: 0, plan: null, plotDraft: '', manualPlot: '', released: [],
     };
 }
 
@@ -182,15 +182,23 @@ export function stopRewrites(state, history) {
     const active = activeEffects(history);
     const summary = active.map(beat => ({ id: beat.id, target: beat.target }));
     const hadScene = Boolean(active.length || state.manualPlot || nextBeat(state, history) || state.reaction || history.events.some(event => event.beat));
-    state.epoch = newId();
-    state.draftVersion++;
-    if (state.plan) state.plan.cancelled = true;
-    state.manualPlot = '';
-    state.reaction = null;
-    state.released = [];
     // Keep an unacknowledged ending if a second stop arrives before the reply.
     if (hadScene) state.ending = { id: newId(), effects: summary };
     else if (history.events.some(event => event.endingId === state.ending?.id && event.endingId)) state.ending = null;
+    clearScene(state);
+}
+
+export function clearScene(state) {
+    state.epoch = newId();
+    state.draftVersion++;
+    state.plotRevision = (state.plotRevision ?? 0) + 1;
+    state.selected = [];
+    state.plan = null;
+    state.manualPlot = '';
+    state.plotDraft = '';
+    state.reaction = null;
+    state.released = [];
+    state.deviceJobs = [];
 }
 
 export function activeEffects(history) {

@@ -67,6 +67,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('preference', { key: 'bot', value: false });
         assert.equal(view().state.title, '');
         await handle('add', { key: 'glasses' });
+        assert.equal(view().canStop, true);
+        await handle('lock', {index:0});
+        await handle('cancel-all');
+        assert.deepEqual(view().state.selected, []);
+        assert.equal(view().state.ending, undefined);
+        assert.equal(view().canStop, false);
+        await handle('add', { key: 'glasses' });
         await handle('add', { key: 'filming' });
         await handle('add', { key: 'slap-reaction' });
         assert.equal(view().state.selected.length, 2);
@@ -88,7 +95,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 2048);
         assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, 'Start with the letter.');
-        assert.match(requests[0].systemPrompt, /short stage synopsis/);
+        assert.match(requests[0].systemPrompt, /one continuous synopsis/);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
         assert.match(firstPlot, /light catches/);
@@ -123,6 +130,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.ok(view().state.selected.some(item => item.id === 'filming'));
         prepare();
         assert.match(ctx.injection, /apply it immediately/);
+        assert.doesNotMatch(ctx.injection, /is aware of the rewrite|does not notice the rewrite/);
         await reply('The clue appears early. [[TR_APPLIED:2]]');
         assert.equal(view().active.length,2);
         await handle('release',{key:view().active.find(beat => beat.id === 'filming').eventId});
@@ -167,6 +175,10 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('preference', { key: 'bot', value: true });
         assert.equal(cancel.shouldRegister(), true);
         await cancel.action({});
+        assert.deepEqual(view().state.selected, []);
+        assert.equal(view().state.plotDraft, '');
+        assert.equal(view().state.manualPlot, '');
+        assert.equal(view().state.plan, null);
         assert.equal(view().clock, null);
         assert.equal(view().canStop, false);
         assert.equal(view().active.length, 0);
@@ -178,8 +190,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         listeners.get('GENERATION_STOPPED')();
 
         await handle('clear');
-        await handle('remove', { index: 1 });
-        await handle('remove', { index: 0 });
+        assert.deepEqual(view().state.selected, []);
         await handle('plot-draft', { value: 'Rin follows a lost letter.' });
         prepare(); assert.match(ctx.injection, /takes or opens/);
         listeners.get('GENERATION_STOPPED')();
@@ -188,12 +199,12 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         reply('Rin ends the spell. [[TR_CANCEL_ALL]]');
         assert.equal(ctx.chat.at(-1).mes, 'Rin ends the spell.');
         assert.equal(view().state.manualPlot, '');
-        assert.match(view().state.plotDraft, /lost letter/);
+        assert.equal(view().state.plotDraft, '');
         prepare(); assert.match(ctx.injection, /takes or opens/);
         listeners.get('GENERATION_STOPPED')();
 
         await handle('add', { key: 'glasses' });
-        await handle('apply-plot');
+        await handle('plot-draft', {value:'Rin tries on the glasses.'});
         prepare(); assert.match(ctx.injection, /Apply now/);
         reply('The frames appear.');
         assert.equal(view().clock, null);
@@ -202,9 +213,10 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         reply('The glasses fade.');
 
         // Independent delays start together. Reset one while another tag is already ready.
+        await handle('add', { key:'glasses' });
         await handle('add', { key:'stockings', value:'user' });
         await handle('generate');
-        assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, 'Rin follows a lost letter.');
+        assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, '');
         assert.equal(view().waiting[0].wait, 6);
         ctx.generate = async (type, options) => {
             assert.equal(type, 'normal'); assert.equal(options.automatic_trigger, true);

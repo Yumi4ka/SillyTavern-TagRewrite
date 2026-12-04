@@ -46,7 +46,7 @@ const RU = {
     'Write a plot for this chat…': 'Напиши сюжет для этого чата…', 'Apply plot': 'Применить сюжет',
     'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'Задержка эффекта', 'Replies left': 'Осталось ответов',
     'Stopped': 'Остановлен',
-    'Restore reality': 'Снять все эффекты', 'All rewrites stopped.': 'Действие магии прекращено.',
+    'Clear plot and tags': 'Очистить сюжет и теги', 'Plot and tags cleared.': 'Сюжет и теги очищены.',
     'Shared across chats. Leave empty to use the current scene.': 'Для всех чатов. Оставь пустым, чтобы взять за основу текущую сцену.',
     'Character can use or cancel tags': 'Персонаж может применять и отменять теги',
     'Interface': 'Интерфейс', 'Story': 'Сюжет', 'Connections': 'Подключения',
@@ -72,14 +72,14 @@ const RU = {
     'Enabled': 'Включено', 'Language': 'Язык', 'Window size': 'Размер окна', 'Widget size': 'Размер виджета',
     'Select gender': 'Выбрать пол', 'Female': 'Женщина', 'Male': 'Мужчина',
     'Nonbinary': 'Небинарный', 'Other': 'Другой',
-    'Cooldown in replies': 'Кулдаун в ответах', 'Characters notice the rewrite': 'Персонажи замечают перемены',
+    'Cooldown in replies': 'Кулдаун в ответах',
     'Model connection': 'Подключение модели', 'Current Tavern model': 'Текущая модель Tavern',
     'Connection profile': 'Профиль подключения', 'Custom endpoint': 'Свой эндпоинт',
     'Choose a profile': 'Выбрать профиль', 'API base URL': 'Базовый URL API', 'Model ID': 'ID модели',
     'API key': 'Ключ API', 'Save connection': 'Сохранить подключение', 'Key saved': 'Ключ сохранён',
     'Character can use tags': 'Персонаж может применять теги',
     'Clear effect history': 'Очистить историю эффектов',
-    'Clear the plot and effect history for this chat?': 'Удалить сюжет и историю эффектов этого чата?',
+    'Clear the plot, selected tags and effect history for this chat?': 'Удалить сюжет, выбранные теги и историю эффектов этого чата?',
     'Clothing': 'Одежда', 'Appearance': 'Внешность', 'Body': 'Тело', 'Mind': 'Психика',
     'Desires': 'Желания', 'Dynamics': 'Динамика', 'Entities': 'Существа',
     'Uniforms': 'Униформа', 'Wardrobe': 'Наряды', 'Accessories': 'Аксессуары', 'Style': 'Стиль',
@@ -529,7 +529,7 @@ export function mountPanel({ view, handle, report }) {
         }).join('');
         const cover = data.coverUrl ? '<img class="tr-cover" src="' + escape(data.coverUrl) + '" alt="">' : '';
         const plan = state.plan;
-        const hasEffects = active.length || clock || pending || data.canStop;
+        const hasEffects = active.length || clock || pending;
         return [
             '<section class="tr-title-card"><div class="tr-title-hero">' + cover + '<div class="tr-titleline">'
                 + '<div class="tr-title-actions">' + title + download + '</div>' + titleStatus + '</div></div>',
@@ -554,8 +554,8 @@ export function mountPanel({ view, handle, report }) {
                     + '</strong><progress aria-label="' + t('Cooldown') + '" value="' + wait + '" max="' + beat.cooldown + '"></progress>'
                     + button(t('Reset cooldown'), 'reset-delay', 'data-index="' + index + '" data-key="' + escape(planId) + '"')
                     + button('×', 'skip', 'data-index="' + index + '" aria-label="' + t('Remove tag') + '"') + '</div>').join('') + '</section>' : '',
-            data.canStop ? button(t('Restore reality'), 'cancel-all', '', 'tr-stop') : '',
             hasEffects ? '</div>' : '',
+            button(t('Clear plot and tags'), 'cancel-all', data.canStop ? '' : 'disabled', 'tr-stop'),
             '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
                 + (plan?.cancelled ? ' · ' + t('Stopped') : '') + '</summary>'
                 + '<textarea class="tr-story-text" data-action="plot-draft" rows="6" aria-label="' + t('Plot') + '" placeholder="' + t('Write a plot for this chat…') + '">' + escape(state.plotDraft ?? '') + '</textarea>'
@@ -730,8 +730,7 @@ export function mountPanel({ view, handle, report }) {
             + group('Interface', settingsCheck('Enabled', 'preference', prefs.enabled, 'enabled')
             + settingsSelect('Language', 'language', { en: 'English', ru: 'Русский' }, prefs.language)
             + sizes)
-            + group('Story', settingsCheck('Character can use the app', 'preference', prefs.bot, 'bot')
-            + (state ? settingsCheck('Characters notice the rewrite', 'aware', state.aware) : ''))
+            + group('Story', settingsCheck('Character can use the app', 'preference', prefs.bot, 'bot'))
             + (state ? group('Cover', '<div class="tr-cover-actions">'
                 + button(t(coverBusy ? 'Generating cover…' : 'Generate cover'), 'generate-cover', coverBusy ? 'disabled' : '', 'tr-accent')
                 + '</div>') : '')
@@ -859,7 +858,7 @@ export function mountPanel({ view, handle, report }) {
             if (action === 'tab') panel.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
             return;
         }
-        if (action === 'clear' && !globalThis.confirm(t('Clear the plot and effect history for this chat?'))) return;
+        if (action === 'clear' && !globalThis.confirm(t('Clear the plot, selected tags and effect history for this chat?'))) return;
         try {
             await handle(action, { key, index: Number(index), value: action === 'move' ? Number(value) : value });
             if (action === 'gender') {
@@ -877,7 +876,12 @@ export function mountPanel({ view, handle, report }) {
         const { target } = event;
         const { action, key, index } = target.dataset;
         if (['title', 'edit-beat', 'plot-draft'].includes(action)) {
-            void handle(action, { index: Number(index), value: target.value }).catch(report);
+            void handle(action, { index: Number(index), value: target.value }).then(() => {
+                if (action === 'plot-draft') {
+                    const reset = panel.querySelector('[data-action="cancel-all"]');
+                    if (reset) reset.disabled = !target.value && !panelView().canStop;
+                }
+            }).catch(report);
             return;
         }
         if (target.type === 'range' && Object.hasOwn(SIZES, key)) {

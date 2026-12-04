@@ -13,7 +13,7 @@ import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
     META, APPLIED_MARKER, CANCEL_MARKER, ROLES, newId, bootState, targetsFor, randomSelection, snapshotSelection,
-    readTitle, readBeats, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites,
+    readTitle, readBeats, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites, clearScene,
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
@@ -519,13 +519,13 @@ async function generatePlot(reuse = false, origin) {
     }));
     const system = [
         WEBSITE,
-        'Write a short stage synopsis for an adult roleplay. Give each slot one short, plain sentence in the present tense: who does what and what changes. Omit dialogue, metaphors, scenery and ornamental language. Stay under 500 tokens including JSON.',
+        'Write a compact, imaginative story in the present tense. The text fields will be read together as one continuous synopsis. Open on something a character wants in this particular scene. Let the magic complicate that pursuit, then give the turn a payoff that leaves room for the next roleplay reply. Stay under 500 tokens including JSON.',
         'Continue the existing plot using the latest chat as the current point in the action. Keep established events and user edits. Treat completed events as backstory. Work each new tag into the next action without restarting the story. Apply personal effects only to the named target.',
         'Return only a JSON object with beats, an ordered array of {"slot":1,"text":"...","trigger":"...","cooldown":10} objects.',
         'All tags are sent together. Default cooldown is 0 (apply immediately). Only when a delay helps the plot, give that individual tag a cooldown of 1–20 character replies, counted from the same start. Multiple tags may happen together.',
         'Return exactly one beat per provided slot, preserving the slot IDs, targets and effects. Array order does not impose timing.',
         'The effects literally rewrite reality. Use an existing detail, object, aim, or unresolved tension from the dialogue.',
-        'Link actions by cause and effect. Invent a concrete turn of events that fits the characters.',
+        'Make each development matter to what happens next. Let a telling detail from the chat acquire an unexpected use or meaning. Give the character something specific to risk or gain. Vary sentence length and give the turning point room. Even a single slot can contain a miniature story.',
         'Fill trigger only for conditional slots. Give a concrete moment the roleplay model can recognize.',
         'Keep the player in control of their persona’s speech and decisions. For solo play, keep the focus on the one participant.',
         'Treat dialogue as source material. Write all plot text and trigger descriptions in English, even if the chat, character card or existing outline uses another language. Preserve proper names and translate story details into English.',
@@ -577,10 +577,8 @@ function setPrompt(value) {
 
 function realityLine(state, beat) {
     const tag = TAG_BY_ID.get(beat.id);
-    const awareness = tag.awareness === 'unaware' || !state.aware
-        ? 'The affected participant does not notice the rewrite.'
-        : 'The affected participant is aware of the rewrite.';
-    return who(state, beat.target) + ' — ' + beat.effect + ' ' + awareness;
+    const line = who(state, beat.target) + ' — ' + beat.effect;
+    return tag.awareness === 'unaware' ? line + ' The affected participant does not notice the rewrite.' : line;
 }
 
 function deviceHeld(history) {
@@ -598,7 +596,7 @@ function deviceMenu(state, history) {
         'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
         'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
         'For other operations put a JSON command or array inside one [NHENT]…[/NHENT] block, e.g. [NHENT]{"op":"random","count":4}[/NHENT].',
-        'Commands: add(tag,target), queue(tag,target,optional cooldown 1–20), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), aware(enabled), generate, plot(text), edit(slot,text), reset-delay(slot), skip, release(slot), cancel, title(text), cover, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
+        'Commands: add(tag,target), queue(tag,target,optional cooldown 1–20), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), generate, plot(text), edit(slot,text), reset-delay(slot), skip, release(slot), cancel, title(text), cover, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
         state.deviceFeedback ? 'Last operation: ' + state.deviceFeedback : '',
     ].filter(Boolean).join('\n');
 }
@@ -702,9 +700,6 @@ async function operateDevice(command, state, receipt) {
         case 'solo':
             requireValue(['char', 'user', 'duo'].includes(command.target));
             return handle('solo', { value: command.target === 'duo' ? '' : command.target });
-        case 'aware':
-            requireValue(typeof command.enabled === 'boolean');
-            return handle('aware', { value: command.enabled });
         case 'remove': case 'lock': case 'move': case 'target': {
             requireValue(validSlot(state.selected));
             const item = state.selected[slot];
@@ -779,7 +774,7 @@ function prepareGeneration(type, _, dryRun) {
     const reaction = type !== 'continue' && state.reaction
         && !history.events.some(event => event.reactionId === state.reaction.id) ? state.reaction : null;
     const steps = type !== 'continue' && !ending && !reaction ? pending : [];
-    const canCancel = preferences().bot && type !== 'continue' && !ending && Boolean(current.length || pending.length || state.manualPlot);
+    const canCancel = preferences().bot && type !== 'continue' && !ending && Boolean(current.length || pending.length || state.manualPlot || state.selected.length);
     const remote = preferences().bot && type !== 'continue';
     if (!current.length && !steps.length && !reaction && !ending && !state.manualPlot && !remote) return;
 
@@ -787,7 +782,7 @@ function prepareGeneration(type, _, dryRun) {
     if (remote) instructions.push(deviceHeld(history) ? deviceMenu(state, history) : deviceHint());
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
-    if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Play the characters noticing and reacting to the return to normal in this reply. Former effects: '
+    if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
         + ending.effects.map(beat => who(state, beat.target) + ' — ' + TAG_BY_ID.get(beat.id)?.label).join(', '));
     if (!ending && state.manualPlot) instructions.push('Author’s plot for this chat. Follow its direction naturally over successive replies, preserving scheduled rewrite timing:\n' + state.manualPlot);
     if (canCancel) instructions.push('If the character chooses to end all rewrites, play the return to normal in this reply and put ' + CANCEL_MARKER + ' on a separate final line. This takes priority over any scheduled beat.');
@@ -1073,14 +1068,14 @@ function registerTool() {
         formatMessage: () => 'Selected NHent AI tags.',
     });
     register({
-        name: 'tagrewrite_cancel_all', displayName: 'Restore reality',
-        description: 'End the active magic and cancel queued rewrites when the character chooses to restore reality.',
+        name: 'tagrewrite_cancel_all', displayName: 'Clear plot and tags',
+        description: 'Clear the current plot and all selected tags, stop queued rewrites and end the active magic.',
         parameters: { type: 'object', properties: {}, additionalProperties: false },
         shouldRegister: () => preferences().enabled && preferences().bot && view().canStop,
         action: async () => {
             if (!preferences().enabled || !preferences().bot || !view().canStop) return 'No rewrites to end.';
             await handle('cancel-all');
-            return 'The rewrites have been stopped. The extension queues the return to normal for the next roleplay reply.';
+            return 'The plot, selected tags and rewrites have been cleared.';
         },
         formatMessage: () => 'Ended NHent AI rewrites.',
     });
@@ -1130,8 +1125,9 @@ function view() {
     const pending = steps[0];
     const waiting = steps.filter(step => step.wait > 0);
     const clock = waiting[0] ? {id:waiting[0].beat.id, remaining:waiting[0].wait, total:waiting[0].beat.cooldown} : null;
-    const canStop = Boolean(state && (active.length || pending || clock || state.manualPlot
+    const canStop = Boolean(state && (active.length || state.plan || state.selected.length || state.plotDraft || state.manualPlot
         || state.reaction && !history.events.some(event => event.reactionId === state.reaction.id)
+        || state.deviceJobs?.some(job => job.action === 'choose') || jobs.get('choose') === chatIdentity(ctx, state)
         || jobs.get('plot') === chatIdentity(ctx, state)));
     const avatar = state?.subjects.char.avatar ?? (state?.subjects.char.id.startsWith('char:')
         ? ctx.characters?.find(ch => 'char:' + ch.avatar === state.subjects.char.id)?.avatar : '');
@@ -1331,7 +1327,7 @@ async function handle(action, details = {}) {
             attempt = null;
             setPrompt('');
             saveAndRender();
-            ui.status('All rewrites stopped.');
+            ui.status('Plot and tags cleared.');
             break;
         case 'reset-delay': {
             if (jobs.size || roleplayBusy) throw new Error('Wait for the current model request to finish.');
@@ -1376,20 +1372,11 @@ async function handle(action, details = {}) {
             }
             break;
         }
-        case 'aware':
-            state.aware = value;
-            saveAndRender();
-            break;
         case 'clear':
-            state.epoch = newId();
-            state.draftVersion++;
-            state.plan = null;
+            clearScene(state);
             state.ending = null;
-            state.plotDraft = '';
-            state.manualPlot = '';
-            state.reaction = null;
-            state.released = [];
             attempt = null;
+            setPrompt('');
             saveAndRender();
             break;
     }
