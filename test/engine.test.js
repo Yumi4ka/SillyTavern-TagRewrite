@@ -102,3 +102,35 @@ test('personal tags use the chosen participant and a 70/30 random split', () => 
     }
     assert.equal(chars,70);
 });
+
+
+test('message changes follow swipes, delayed completions and deletion after reload', async () => {
+    const {startHistory, recordHistory, requestAnchor, findAnchor, restoreHistory, forgetDeletedTail} = await import('../history.js');
+    const ctx = {chatMetadata:{},chat:[]};
+    const state = create();
+    startHistory(ctx,state);
+    const first = {is_user:true,mes:'one'};
+    ctx.chat.push(first);
+    const origin = requestAnchor(ctx);
+    state.title = 'First'; recordHistory(ctx,state);
+    const second = {swipe_id:0,swipes:['one','two'],swipe_info:[{extra:{}},{extra:{}}]};
+    ctx.chat.push(second);
+    state.title = 'First swipe'; recordHistory(ctx,state);
+    second.swipe_id = 1; restoreHistory(ctx,state);
+    assert.equal(state.title,'First');
+    state.title = 'Second swipe'; recordHistory(ctx,state);
+    state.cover = {path:'cover.png'}; recordHistory(ctx,state,origin);
+    second.swipe_id = 0; restoreHistory(ctx,state);
+    assert.equal(state.title,'First swipe');
+    assert.equal(state.cover.path,'cover.png');
+    const loaded = structuredClone(ctx);
+    const restored = create();
+    startHistory(loaded,restored);
+    loaded.chat[1].swipe_info.splice(0,1); loaded.chat[1].swipes.splice(0,1);
+    restoreHistory(loaded,restored);
+    assert.equal(restored.title,'Second swipe');
+    loaded.chat.shift(); forgetDeletedTail(loaded,restored); restoreHistory(loaded,restored);
+    assert.equal(restored.cover,undefined);
+    assert.equal(restored.title,'');
+    assert.equal(findAnchor(loaded,origin),null);
+});

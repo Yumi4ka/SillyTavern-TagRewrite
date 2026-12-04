@@ -69,14 +69,14 @@ async function writeChatKey(value, image) {
     return id;
 }
 
-export async function saveCoverCredential(old, input) {
+export async function saveCredential(old, input, image = true) {
     const type = input.type;
     if (!['chat','gemini','images'].includes(type)) throw new Error('Unknown API type.');
     const endpoint = baseUrl(input.endpoint, type);
     const config = old?.endpoint === endpoint && old.type === type ? {...old} : {type, endpoint, models:[], model:''};
     const key = input.apiKey.trim();
     if (type === 'chat') {
-        if (key) config.secretId = await writeChatKey(key, true);
+        if (key) config.secretId = await writeChatKey(key, image);
         if (!config.secretId) throw new Error('Enter the API key for this endpoint.');
     } else if (key) {
         config.deviceKeyId ||= 'image-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -88,16 +88,12 @@ export async function saveCoverCredential(old, input) {
 }
 
 // Tavern's custom chat backend accepts a secret reference on both status and generation requests.
-export async function connectEndpoint(old, input, image) {
-    const type = image ? input.type : 'chat';
-    if (!['chat','gemini','images'].includes(type)) throw new Error('Unknown API type.');
-    const endpoint = baseUrl(input.endpoint, type);
-    const same = old.endpoint === endpoint && (old.type ?? 'chat') === type;
-    const key = input.apiKey.trim();
-    const config = { type, endpoint };
+export async function discoverModels(saved, image) {
+    const type = image ? saved.type : 'chat';
+    const endpoint = saved.endpoint;
+    const config = {type, endpoint};
     if (type !== 'chat') {
-        const value = key || (same && await deviceKey(old));
-        if (!value) throw new Error('Enter the key for this image endpoint.');
+        const value = await deviceKey(saved);
         const models = [];
         let page = '';
         const pages = new Set();
@@ -112,24 +108,12 @@ export async function connectEndpoint(old, input, image) {
             page = type === 'gemini' ? data.nextPageToken : '';
         } while (page && !pages.has(page));
         config.models = modelIds({ data: models });
-        config.deviceKeyId = old.deviceKeyId;
+        config.deviceKeyId = saved.deviceKeyId;
     } else {
-        let id = same && old.secretId;
-        if (!key && !id) throw new Error('Enter the API key for this endpoint.');
-        if (key) {
-            id = await writeChatKey(key, image);
-            try {
-                config.models = await statusModels('chat-completions', { chat_completion_source:'custom', custom_url:endpoint, secret_id:id });
-            } catch (error) {
-                await post('secrets/delete', { key: SECRET_KEYS.CUSTOM, id });
-                throw error;
-            }
-        } else {
-            config.models = await statusModels('chat-completions', { chat_completion_source:'custom', custom_url:endpoint, secret_id:id });
-        }
-        config.secretId = id;
+        config.secretId = saved.secretId;
+        config.models = await statusModels('chat-completions', {chat_completion_source:'custom', custom_url:endpoint, secret_id:saved.secretId});
     }
-    config.model = same && config.models.includes(old.model) ? old.model : config.models.length === 1 ? config.models[0] : '';
+    config.model = config.models.includes(saved.model) ? saved.model : config.models.length === 1 ? config.models[0] : '';
     return config;
 }
 

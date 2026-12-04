@@ -5,6 +5,8 @@ const RU = {
     'Download cover': 'Скачать обложку', 'Apply to': 'К кому применить', 'Save key': 'Сохранить ключ',
     'Ready': 'Готово к применению', 'When appropriate': 'При подходящем случае',
     'Reset cooldown': 'Сбросить КД', 'Delay cleared. The tag is ready for the next reply.': 'КД сброшен. Тег готов к следующему ответу.',
+    'Cover preset': 'Пресет обложки', 'New preset': 'Новый пресет', 'Preset name': 'Название пресета', 'Save preset': 'Сохранить пресет',
+    'The model must write the plot in English.': 'Модель прислала сюжет не на английском. Предыдущий сюжет сохранён.',
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
@@ -174,7 +176,7 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
         ${image ? '<small data-device-note data-label="This image key is saved on this device."></small>' : ''}
         <button data-mode="profile custom" type="submit" class="menu_button" data-label="Connect"></button>
-        ${image ? '<button type="submit" data-save-key data-mode="custom" class="menu_button" data-label="Save key"></button>' : ''}
+        ${image ? '<button type="submit" data-save-key data-mode="custom" class="menu_button" data-label="Save preset"></button>' : ''}
         <label data-mode="profile custom"><span data-label="Model"></span><select name="model" class="text_pole"></select></label>
         <div role="status" aria-live="polite"></div>`;
     root.innerHTML = `<button type="button" class="inline-drawer-toggle inline-drawer-header" aria-expanded="false" aria-controls="nhent-ai-connections">
@@ -186,6 +188,8 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         <option value="custom" data-label="Custom endpoint"></option></select></label>
         <label data-mode="profile"><span data-label="Connection profile"></span><select name="profileId" class="text_pole"></select></label>
         ${connectionFields()}</form><form class="tr-native-form"><h4 data-label="Cover API"></h4>
+        <label><span data-label="Cover preset"></span><select name="preset" class="text_pole"></select></label>
+        <label><span data-label="Preset name"></span><input name="presetName" maxlength="80" class="text_pole"></label>
         <label><span data-label="API type"></span><select name="apiType" class="text_pole"><option value="chat">OpenAI · Chat Completions</option>
         <option value="images">OpenAI · Images</option><option value="gemini">Gemini · generateContent</option></select></label>
         ${connectionFields(true)}
@@ -217,9 +221,26 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         controls.connection.value = prefs.connection;
         enabled.checked = Boolean(prefs.enabled);
         controls.connection.disabled = imageControls.apiType.disabled = busy;
-        imageControls.apiType.value = coverForm.dataset.draftType ?? prefs.imageConnection?.type ?? 'chat';
+        const presets = prefs.coverPresets ?? [];
+        const presetId = coverForm.dataset.creating === 'true' ? '' : prefs.coverPresetId ?? '';
+        const preset = presets.find(p => p.id === presetId);
+        const choices = option('',translate('New preset'),presetId) + presets.map(p => option(p.id,p.name,presetId)).join('');
+        if (imageControls.preset.dataset.choices !== choices) {
+            imageControls.preset.innerHTML = choices;
+            imageControls.preset.dataset.choices = choices;
+        }
+        imageControls.preset.value = presetId;
+        imageControls.preset.disabled = busy;
+        if (coverForm.dataset.boundPreset !== presetId) {
+            coverForm.dataset.boundPreset = presetId;
+            delete coverForm.dataset.draftType;
+            imageControls.endpoint.value = preset?.config.endpoint ?? '';
+            imageControls.apiKey.value = '';
+            imageControls.presetName.value = preset?.name ?? '';
+        }
+        imageControls.apiType.value = coverForm.dataset.draftType ?? preset?.config.type ?? 'chat';
         syncForm(plotForm, prefs.connection, prefs.connection === 'profile' ? prefs.profileConnections?.[prefs.profileId] ?? {} : prefs);
-        syncForm(coverForm, 'custom', prefs.imageConnection ?? {});
+        syncForm(coverForm, 'custom', preset?.config ?? {});
         sizeSlider.value = sizeValue('widgetSize', prefs.widgetSize);
         sizeOutput.value = sizeSlider.value + ' px';
         for (const [field, value] of [[imageControls.coverPrompt, coverPrompt], [imageControls.coverStyle, coverStyle]]) {
@@ -251,7 +272,8 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         }
         fields.model.value = same ? config.model ?? '' : '';
         fields.model.disabled = !list.length || busy || mode === 'current';
-        fields.apiKey.placeholder = same && (config.secretId || config.deviceKeyId) ? translate('Key saved') : '';
+        fields.apiKey.placeholder = same && (config.secretId || config.deviceKeyId) ? '••••••••' : '';
+        fields.apiKey.title = fields.apiKey.placeholder ? translate('Key saved') : '';
         if (fields.apiType) form.querySelector('[data-device-note]').hidden = fields.apiType.value === 'chat';
         form.querySelector('[type="submit"]').disabled ||= mode === 'profile' && !fields.profileId.value;
     }
@@ -273,6 +295,15 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
     });
     root.addEventListener('change', async ({ target }) => {
         const form = target.form;
+        if (target === imageControls.preset) {
+            coverForm.dataset.creating = String(!target.value);
+            if (target.value) {
+                try { await handle('cover-preset', {value:target.value}); }
+                catch (error) { coverForm.querySelector('[role="status"]').textContent = translate(error.message); }
+            }
+            sync(view());
+            return;
+        }
         if (target.name === 'apiType') {
             coverForm.dataset.draftType = target.value;
             imageControls.apiKey.value = '';
@@ -302,6 +333,12 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
             void handle(target === imageControls.coverStyle ? 'cover-style' : 'cover-prompt', { value: target.value });
         }
     });
+    plotForm.addEventListener('focusout', event => {
+        if (busy || plotForm.contains(event.relatedTarget) || controls.connection.value !== 'custom'
+            || !controls.apiKey.value.trim() || !controls.endpoint.value || !controls.endpoint.validity.valid) return;
+        plotForm.dataset.saveOnly = 'true';
+        plotForm.requestSubmit();
+    });
     coverForm.addEventListener('focusout', event => {
         if (busy || coverForm.contains(event.relatedTarget) || !imageControls.apiKey.value.trim()) return;
         if (imageControls.endpoint.value && imageControls.endpoint.validity.valid) {
@@ -316,14 +353,16 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         const mode = form === coverForm ? 'image' : controls.connection.value;
         if (mode === 'current') return;
         const status = form.querySelector('[role="status"]');
-        const saveOnly = mode === 'image' && event.submitter?.hasAttribute('data-save-key');
+        const saveOnly = form.dataset.saveOnly === 'true' || mode === 'image' && event.submitter?.hasAttribute('data-save-key');
+        delete form.dataset.saveOnly;
         busy = true;
         sync(view());
         for (const node of [controls.connection, controls.profileId, imageControls.apiType]) node.disabled = true;
         status.textContent = translate('Connecting…');
         try {
-            await handle('connect', { mode, saveOnly, profileId: controls.profileId.value, type: imageControls.apiType.value,
+            await handle('connect', { mode, saveOnly, presetId:imageControls.preset.value, presetName:imageControls.presetName.value, profileId: controls.profileId.value, type: imageControls.apiType.value,
                 endpoint: fields.endpoint.value, apiKey: fields.apiKey.value });
+            if (mode === 'image') { delete coverForm.dataset.creating; delete coverForm.dataset.boundPreset; }
             fields.apiKey.value = '';
             if (mode !== 'profile') fields.endpoint.value = (mode === 'image' ? view().prefs.imageConnection : view().prefs).endpoint;
             status.textContent = translate(saveOnly ? 'Key saved' : 'Connected');
@@ -513,7 +552,8 @@ export function mountPanel({ view, handle, report }) {
                 + (data.waiting ?? []).map(({beat, index, wait, planId}) => '<div class="tr-clock"><span>' + escape(TAG_BY_ID.get(beat.id)?.label)
                     + ' · ' + escape(state.subjects[beat.target]?.name || t(ROLES[beat.target])) + '</span><strong>' + wait + ' / ' + beat.cooldown
                     + '</strong><progress aria-label="' + t('Cooldown') + '" value="' + wait + '" max="' + beat.cooldown + '"></progress>'
-                    + button(t('Reset cooldown'), 'reset-delay', 'data-index="' + index + '" data-key="' + escape(planId) + '"') + '</div>').join('') + '</section>' : '',
+                    + button(t('Reset cooldown'), 'reset-delay', 'data-index="' + index + '" data-key="' + escape(planId) + '"')
+                    + button('×', 'skip', 'data-index="' + index + '" aria-label="' + t('Remove tag') + '"') + '</div>').join('') + '</section>' : '',
             data.canStop ? button(t('Restore reality'), 'cancel-all', '', 'tr-stop') : '',
             hasEffects ? '</div>' : '',
             '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
