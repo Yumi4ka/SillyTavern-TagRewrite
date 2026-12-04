@@ -12,7 +12,7 @@
 .tr-launch {
     --tr-widget-size: 46px;
     position: fixed;
-    z-index: 20;
+    z-index: 3050;
     right: max(0.75rem, env(safe-area-inset-right));
     bottom: max(4.7rem, calc(env(safe-area-inset-bottom) + 4.7rem));
     width: var(--tr-widget-size);
@@ -27,6 +27,20 @@
     margin: 0;
     min-width: 0;
     min-height: 0;
+}
+
+.tr-launch[hidden] { display: none; }
+.tr-launch, .tr-panel {
+    --tr-safe-left: env(safe-area-inset-left, 0px);
+    --tr-safe-top: env(safe-area-inset-top, 0px);
+    --tr-safe-right: env(safe-area-inset-right, 0px);
+    --tr-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+#nhent-ai-extension-settings label.tr-native-enable {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-block: 0.6rem;
 }
 
 /* A geometric N has symmetric ink bounds at every launcher size, independent of the Tavern theme's font. */

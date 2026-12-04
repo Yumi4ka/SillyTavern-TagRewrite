@@ -2,6 +2,9 @@ import { TAGS, TAG_BY_ID, TYPES, countLabel } from './catalog.js';
 import { targetsFor } from './engine.js';
 
 const RU = {
+    'Connect': 'Подключить', 'Connected': 'Подключено', 'Connecting…': 'Подключаю…', 'Select a model': 'Выбрать модель',
+    'Model': 'Модель', 'API type': 'Тип API', 'Illustration style': 'Стиль иллюстрации',
+    'This image key is saved on this device.': 'Ключ этого API сохраняется на этом устройстве.',
     'In random pool': 'В случайном выборе', 'Excluded by type or subtype': 'Отключено типом или подвидом',
     'Reset exclusions': 'Сбросить исключения', 'Character can use the app': 'Персонаж может пользоваться приложением',
     'Exclusions': 'Исключения', 'Exclude from random rolls': 'Исключить из случайного выбора', 'Done': 'Готово',
@@ -119,29 +122,27 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
     const root = document.createElement('div');
     root.id = 'nhent-ai-extension-settings';
     root.className = 'inline-drawer';
+    const connectionFields = (image = false) => `
+        <label data-mode="custom"><span data-label="API base URL"></span><input name="endpoint" type="url" required class="text_pole" placeholder="https://example.com/v1"></label>
+        <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
+        ${image ? '<small data-device-note data-label="This image key is saved on this device."></small>' : ''}
+        <button data-mode="profile custom" type="submit" class="menu_button" data-label="Connect"></button>
+        <label data-mode="profile custom"><span data-label="Model"></span><select name="model" class="text_pole"></select></label>
+        <div role="status" aria-live="polite"></div>`;
     root.innerHTML = `<button type="button" class="inline-drawer-toggle inline-drawer-header" aria-expanded="false" aria-controls="nhent-ai-connections">
         <b>NHent AI</b><span aria-hidden="true" class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></span></button>
-        <div class="inline-drawer-content" id="nhent-ai-connections"><form class="tr-native-form" aria-labelledby="tr-plot-api"><h4 id="tr-plot-api" data-label="Plot API"></h4>
+        <div class="inline-drawer-content" id="nhent-ai-connections"><label class="tr-native-enable"><input name="enabled" type="checkbox"><span data-label="Enabled"></span></label>
+        <form class="tr-native-form"><h4 data-label="Plot API"></h4>
         <label><span data-label="Model connection"></span><select name="connection" class="text_pole">
-            <option value="current" data-label="Current Tavern model"></option><option value="profile" data-label="Connection profile"></option>
-            <option value="custom" data-label="Custom endpoint"></option></select></label>
+        <option value="current" data-label="Current Tavern model"></option><option value="profile" data-label="Connection profile"></option>
+        <option value="custom" data-label="Custom endpoint"></option></select></label>
         <label data-mode="profile"><span data-label="Connection profile"></span><select name="profileId" class="text_pole"></select></label>
-        <label data-mode="custom"><span data-label="API base URL"></span><input name="endpoint" type="url" required class="text_pole" placeholder="https://example.com/v1"></label>
-        <label data-mode="custom"><span data-label="Model ID"></span><input name="model" required class="text_pole"></label>
-        <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
-        <button data-mode="custom" type="submit" class="menu_button" data-label="Save connection"></button>
-        <div role="status" aria-live="polite"></div></form>
-        <form class="tr-native-form" aria-labelledby="tr-cover-api"><h4 id="tr-cover-api" data-label="Cover API"></h4>
-        <label><span data-label="Cover generator"></span><select class="text_pole" name="coverProvider">
-            <option value="tavern" data-label="Tavern Image Generation"></option><option value="rakk">Rakk Joppie</option>
-            <option value="custom" data-label="Custom image model (Chat Completions)"></option></select></label>
-        <label data-mode="custom"><span data-label="API base URL"></span><input name="endpoint" type="url" required class="text_pole" placeholder="https://example.com/v1"></label>
-        <label data-mode="custom"><span data-label="Model ID"></span><input name="model" required class="text_pole"></label>
-        <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
-        <label><span data-label="Cover prompt"></span><textarea name="coverPrompt" class="text_pole" rows="3" maxlength="900" aria-describedby="nhent-ai-prompt-note"></textarea></label>
-        <small id="nhent-ai-prompt-note" data-label="Shared across chats. Leave empty to use the current scene."></small>
-        <button data-mode="custom" type="submit" class="menu_button" data-label="Save connection"></button>
-        <div role="status" aria-live="polite"></div></form>
+        ${connectionFields()}</form><form class="tr-native-form"><h4 data-label="Cover API"></h4>
+        <label><span data-label="API type"></span><select name="apiType" class="text_pole"><option value="chat">OpenAI · Chat Completions</option>
+        <option value="images">OpenAI · Images</option><option value="gemini">Gemini · generateContent</option></select></label>
+        ${connectionFields(true)}
+        <label><span data-label="Cover prompt"></span><textarea name="coverPrompt" class="text_pole" rows="5" maxlength="16000"></textarea></label>
+        <label><span data-label="Illustration style"></span><textarea name="coverStyle" class="text_pole" rows="4" maxlength="16000"></textarea></label></form>
         <section class="tr-native-form"><h4 data-label="Widget"></h4><label><span data-label="Widget size"></span>
         <span class="tr-native-size"><input type="range" name="widgetSize" min="${SIZES.widgetSize.min}" max="${SIZES.widgetSize.max}" step="${SIZES.widgetSize.step}"><output></output></span></label>
         <button type="button" class="menu_button" data-label="Reset positions"></button></section></div>`;
@@ -156,47 +157,55 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
     let profileOptions;
     const translate = key => locale === 'ru' ? RU[key] ?? key : key;
 
+    const enabled = root.querySelector('[name="enabled"]');
+    let busy = false;
     function sync(data) {
-        const { prefs, profiles, coverPrompt } = data;
-        if (locale !== prefs.language) {
-            locale = prefs.language;
-            for (const node of root.querySelectorAll('[data-label]')) node.textContent = translate(node.dataset.label);
-            imageControls.coverPrompt.placeholder = translate('Use the current scene');
-        }
+        const { prefs, profiles, coverPrompt, coverStyle } = data;
+        locale = prefs.language;
+        for (const node of root.querySelectorAll('[data-label]')) node.textContent = translate(node.dataset.label);
         const options = option('', translate('Choose a profile'), '') + profiles.map(profile => option(profile.id, profile.name)).join('');
-        if (profileOptions !== options) {
-            controls.profileId.innerHTML = options;
-            profileOptions = options;
-        }
+        if (profileOptions !== options) { controls.profileId.innerHTML = options; profileOptions = options; }
         controls.profileId.value = prefs.profileId ?? '';
         controls.connection.value = prefs.connection;
-        imageControls.coverProvider.value = prefs.coverProvider ?? 'tavern';
-        syncForm(plotForm, prefs.connection, prefs);
-        syncForm(coverForm, imageControls.coverProvider.value, prefs.imageConnection ?? {});
+        enabled.checked = Boolean(prefs.enabled);
+        controls.connection.disabled = imageControls.apiType.disabled = busy;
+        imageControls.apiType.value = coverForm.dataset.draftType ?? prefs.imageConnection?.type ?? 'chat';
+        syncForm(plotForm, prefs.connection, prefs.connection === 'profile' ? prefs.profileConnections?.[prefs.profileId] ?? {} : prefs);
+        syncForm(coverForm, 'custom', prefs.imageConnection ?? {});
         sizeSlider.value = sizeValue('widgetSize', prefs.widgetSize);
         sizeOutput.value = sizeSlider.value + ' px';
-        if (imageControls.coverPrompt.value !== coverPrompt) imageControls.coverPrompt.value = coverPrompt ?? '';
+        for (const [field, value] of [[imageControls.coverPrompt, coverPrompt], [imageControls.coverStyle, coverStyle]]) {
+            if (document.activeElement !== field && field.value !== value) field.value = value ?? '';
+        }
     }
 
     function syncForm(form, mode, config) {
-        const controls = form.elements;
+        const fields = form.elements;
         for (const node of form.querySelectorAll('[data-mode]')) {
-            node.hidden = node.dataset.mode !== mode;
-            if (node.matches('label')) node.querySelector('input,select').disabled = node.hidden;
-        }
-        // Message events also refresh the widget. Preserve unsaved endpoint and model edits.
-        for (const key of ['endpoint', 'model']) {
-            const input = controls[key];
-            const dirty = input.value !== input.defaultValue;
-            input.defaultValue = config[key] ?? '';
-            if (!dirty) input.value = input.defaultValue;
+            node.hidden = !node.dataset.mode.split(' ').includes(mode);
+            const control = node.matches('button') ? node : node.querySelector('input,select');
+            control.disabled = node.hidden || busy;
         }
         if (form.dataset.modeSelected !== mode) {
-            controls.apiKey.value = '';
+            fields.apiKey.value = '';
             form.querySelector('[role="status"]').textContent = '';
             form.dataset.modeSelected = mode;
         }
-        controls.apiKey.placeholder = config.secretId ? translate('Key saved') : '';
+        if (fields.endpoint.value === fields.endpoint.defaultValue) fields.endpoint.value = config.endpoint ?? '';
+        fields.endpoint.defaultValue = config.endpoint ?? '';
+        const same = mode === 'profile' || (fields.endpoint.value === (config.endpoint ?? '') && !fields.apiKey.value
+            && (!fields.apiType || fields.apiType.value === (config.type ?? 'chat')));
+        const list = same ? config.models ?? (config.model ? [config.model] : []) : [];
+        const html = option('', translate('Select a model'), '') + list.map(id => option(id, id)).join('');
+        if (fields.model.dataset.options !== html) {
+            fields.model.innerHTML = html;
+            fields.model.dataset.options = html;
+        }
+        fields.model.value = same ? config.model ?? '' : '';
+        fields.model.disabled = !list.length || busy || mode === 'current';
+        fields.apiKey.placeholder = same && (config.secretId || config.deviceKeyId) ? translate('Key saved') : '';
+        if (fields.apiType) form.querySelector('[data-device-note]').hidden = fields.apiType.value === 'chat';
+        form.querySelector('[type="submit"]').disabled ||= mode === 'profile' && !fields.profileId.value;
     }
 
     function attach() {
@@ -215,59 +224,80 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         sync(view());
     });
     root.addEventListener('change', async ({ target }) => {
-        if (!['connection', 'profileId', 'coverProvider', 'widgetSize'].includes(target.name)) return;
-        try {
-            await handle('preference', { key: target.name, value: target === sizeSlider ? Number(target.value) : target.value });
+        const form = target.form;
+        if (target.name === 'apiType') {
+            coverForm.dataset.draftType = target.value;
+            imageControls.apiKey.value = '';
+            coverForm.querySelector('[role="status"]').textContent = '';
             sync(view());
-        } catch (error) { (target.form ?? plotForm).querySelector('[role="status"]').textContent = error.message; }
+            return;
+        }
+        try {
+            if (target.name === 'model') {
+                await handle('choose-model', { value: target.value, mode: form === coverForm ? 'image' : controls.connection.value, profileId: controls.profileId.value });
+            } else if (['connection', 'profileId', 'widgetSize', 'enabled'].includes(target.name)) {
+                const value = target === enabled ? target.checked : target === sizeSlider ? Number(target.value) : target.value;
+                await handle('preference', { key: target.name, value });
+                if (target.name === 'profileId') plotForm.querySelector('[role="status"]').textContent = '';
+            } else return;
+            sync(view());
+        } catch (error) { (form ?? plotForm).querySelector('[role="status"]').textContent = error.message; }
     });
-    sizeSlider.addEventListener('input', () => {
-        sizeOutput.value = sizeSlider.value + ' px';
-        resizeWidget(sizeSlider.value);
-    });
-    imageControls.coverPrompt.addEventListener('input', () => {
-        void handle('cover-prompt', { value: imageControls.coverPrompt.value }).catch(error => {
-            coverForm.querySelector('[role="status"]').textContent = error.message;
-        });
+    root.addEventListener('input', ({ target }) => {
+        if (target === sizeSlider) {
+            sizeOutput.value = sizeSlider.value + ' px';
+            resizeWidget(sizeSlider.value);
+        } else if (target.name === 'endpoint' || target.name === 'apiKey') {
+            if (target.name === 'endpoint') target.form.elements.apiKey.value = '';
+            target.form.querySelector('[role="status"]').textContent = '';
+            sync(view());
+        } else if (target === imageControls.coverPrompt || target === imageControls.coverStyle) {
+            void handle(target === imageControls.coverStyle ? 'cover-style' : 'cover-prompt', { value: target.value });
+        }
     });
     root.addEventListener('submit', async event => {
         event.preventDefault();
+        if (busy) return;
         const form = event.target;
-        if (form.dataset.modeSelected !== 'custom') return;
-        const controls = form.elements;
-        const submits = root.querySelectorAll('[type="submit"]');
-        if (submits[0].disabled) return;
-        for (const submit of submits) submit.disabled = true;
+        const fields = form.elements;
+        const mode = form === coverForm ? 'image' : controls.connection.value;
+        if (mode === 'current') return;
         const status = form.querySelector('[role="status"]');
-        status.textContent = '';
+        busy = true;
+        sync(view());
+        for (const node of [controls.connection, controls.profileId, imageControls.apiType]) node.disabled = true;
+        status.textContent = translate('Connecting…');
         try {
-            const image = form === coverForm;
-            await handle(image ? 'custom-image' : 'custom', { endpoint: controls.endpoint.value, model: controls.model.value, apiKey: controls.apiKey.value });
-            controls.apiKey.value = '';
-            const data = view();
-            const config = image ? data.prefs.imageConnection : data.prefs;
-            controls.endpoint.value = config.endpoint;
-            controls.model.value = config.model;
-            sync(data);
-            status.textContent = translate('Custom connection saved.');
+            await handle('connect', { mode, profileId: controls.profileId.value, type: imageControls.apiType.value,
+                endpoint: fields.endpoint.value, apiKey: fields.apiKey.value });
+            fields.apiKey.value = '';
+            if (mode !== 'profile') fields.endpoint.value = (mode === 'image' ? view().prefs.imageConnection : view().prefs).endpoint;
+            status.textContent = translate('Connected');
         } catch (error) { status.textContent = error.message; }
-        finally { for (const submit of submits) submit.disabled = false; }
+        finally {
+            busy = false;
+            controls.connection.disabled = imageControls.apiType.disabled = false;
+            sync(view());
+        }
     });
-    return () => { if (root.isConnected && header.getAttribute('aria-expanded') === 'true') sync(view()); };
+    return data => { if (root.isConnected && header.getAttribute('aria-expanded') === 'true') sync(data); };
 }
 
-function enableDrag(element, storageKey, canStart) {
+function enableDrag(element, storageKey, canStart, initial = null) {
     let position;
     try { position = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Storage may be disabled. */ }
-    if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y)) position = null;
+    if (![position?.x, position?.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) position = initial;
     let gesture;
     let suppressClick = false;
     function bounds() {
         const viewport = window.visualViewport;
         const rect = element.getBoundingClientRect();
-        return { left: viewport?.offsetLeft ?? 0, top: viewport?.offsetTop ?? 0,
-            dx: Math.max(0, (viewport?.width ?? window.innerWidth) - rect.width),
-            dy: Math.max(0, (viewport?.height ?? window.innerHeight) - rect.height) };
+        const style = getComputedStyle(element);
+        const inset = side => Math.max(8, parseFloat(style.getPropertyValue('--tr-safe-' + side)) || 0);
+        const left = inset('left'), top = inset('top');
+        return { left: (viewport?.offsetLeft ?? 0) + left, top: (viewport?.offsetTop ?? 0) + top,
+            dx: Math.max(0, (viewport?.width || window.innerWidth) - rect.width - left - inset('right')),
+            dy: Math.max(0, (viewport?.height || window.innerHeight) - rect.height - top - inset('bottom')) };
     }
     const clamp = value => Math.max(0, Math.min(1, value));
     function restore() {
@@ -314,11 +344,12 @@ function enableDrag(element, storageKey, canStart) {
         }
     }, true);
     function reset() {
-        position = null;
+        position = initial;
         element.classList.remove('tr-floating');
         element.style.removeProperty('left');
         element.style.removeProperty('top');
         try { localStorage.removeItem(storageKey); } catch { /* The in-memory reset still applies. */ }
+        restore();
     }
     return { restore, reset };
 }
@@ -336,7 +367,7 @@ export function mountPanel({ view, handle, report }) {
     panel.className = 'tr-panel';
     panel.setAttribute('aria-label', 'NHent AI');
     document.body.append(panel);
-    const widgetDrag = enableDrag(launch, 'nhent-ai.widget-position', () => true);
+    const widgetDrag = enableDrag(launch, 'nhent-ai.widget-position', () => true, { x: 0.96, y: 0.77 });
     const panelDrag = enableDrag(panel, 'nhent-ai.panel-position', target => target.closest('.tr-brandbar') && !target.closest('button'));
     const refreshConnections = mountConnectionDrawer(view, handle, value => adjustSize('widgetSize', value), () => {
         widgetDrag.reset();
@@ -604,7 +635,11 @@ export function mountPanel({ view, handle, report }) {
     }
 
     function refresh({ force = false } = {}) {
-        refreshConnections();
+        const data = view();
+        refreshConnections(data);
+        launch.hidden = !data.prefs.enabled;
+        if (launch.hidden && panel.open) panel.close();
+        if (!launch.hidden) widgetDrag.restore();
         if (!panel.open) return;
         if (!force && editingText()) {
             redrawPending = true;
@@ -613,7 +648,6 @@ export function mountPanel({ view, handle, report }) {
         redrawPending = false;
         rememberDetails();
         const previousScroll = panel.querySelector('.tr-content')?.scrollTop ?? 0;
-        const data = view();
         locale = data.prefs.language;
         adjustSize('scale', data.prefs.scale);
         adjustSize('widgetSize', data.prefs.widgetSize);
@@ -660,6 +694,8 @@ export function mountPanel({ view, handle, report }) {
     }
 
     window.addEventListener('resize', fitViewport);
+    window.addEventListener('pageshow', fitViewport);
+    window.addEventListener('orientationchange', () => requestAnimationFrame(fitViewport));
     window.visualViewport?.addEventListener('resize', fitViewport);
     window.visualViewport?.addEventListener('scroll', fitViewport);
     launch.addEventListener('click', () => {
@@ -739,7 +775,9 @@ export function mountPanel({ view, handle, report }) {
         catch (error) { report(error); }
     });
     const prefs = view().prefs;
+    launch.hidden = !prefs.enabled;
     adjustSize('scale', prefs.scale);
     adjustSize('widgetSize', prefs.widgetSize);
+    requestAnimationFrame(fitViewport);
     return { refresh, status };
 }

@@ -1,11 +1,12 @@
-import { getContext, modules } from '/scripts/extensions.js';
+import { getContext } from '/scripts/extensions.js';
 import {
     eventSource, event_types, extension_prompt_roles, extension_prompt_types, generateRaw,
-    getRequestHeaders, saveChatDebounced, saveSettingsDebounced, updateMessageBlock,
+    saveChatDebounced, saveSettingsDebounced, updateMessageBlock,
 } from '/script.js';
 import { user_avatar } from '/scripts/personas.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
-import { SECRET_KEYS, readSecretState, secret_state } from '/scripts/secrets.js';
+import { connectEndpoint, profileModels, renderCover } from './connections.js';
+import { DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
 import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
@@ -18,12 +19,8 @@ const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
 const EMPTY_FILTERS = { types: [], subtypes: [], tags: [] };
-const IMAGE_SECRET = {
-    horde: 'HORDE', novel: 'NOVEL', openai: 'OPENAI', aimlapi: 'AIMLAPI', togetherai: 'TOGETHERAI',
-    pollinations: 'POLLINATIONS', stability: 'STABILITY', huggingface: 'HUGGINGFACE',
-    chutes: 'CHUTES', electronhub: 'ELECTRONHUB', nanogpt: 'NANOGPT',
-    bfl: 'BFL', falai: 'FALAI', xai: 'XAI', zai: 'ZAI', openrouter: 'OPENROUTER',
-};
+let enableEpoch = 0;
+let connecting = false;
 const jobs = new Map();
 let ui;
 let attempt;
@@ -43,7 +40,7 @@ function preferences() {
     const ctx = getContext();
     return ctx.extensionSettings[KEY] ??= {
         enabled: true, language: 'en', scale: 100, widgetSize: 46, gender: {}, filters: structuredClone(EMPTY_FILTERS),
-        count: 4, connection: 'current', endpoint: '', model: '', secretId: '', profileId: '', coverProvider: 'tavern',
+        count: 4, connection: 'current', endpoint: '', model: '', secretId: '', profileId: '',
         bot: true, deferred: {},
     };
 }
@@ -144,7 +141,9 @@ async function askModel(prefs, system, prompt, maxTokens) {
     if (prefs.connection === 'profile') {
         if (!prefs.profileId) throw new Error('Choose a connection profile in Settings.');
         const service = getContext().ConnectionManagerRequestService;
-        const data = await service.sendRequest(prefs.profileId, messages, maxTokens, { includePreset: false });
+        const selected = prefs.profileConnections?.[prefs.profileId];
+        if (selected && !selected.model) throw new Error('Choose a model for the connection profile.');
+        const data = await service.sendRequest(prefs.profileId, messages, maxTokens, { includePreset: false }, selected?.model ? { model: selected.model } : {});
         return typeof data === 'string' ? data : data?.content;
     }
     if (!prefs.endpoint || !prefs.model || !prefs.secretId) {
@@ -168,93 +167,12 @@ function localCoverPath(value) {
         && !path.includes('\\') && !path.split('/').includes('..') ? '/' + path.replace(/^\//, '') : '';
 }
 
-function hasSecret(name) {
-    const saved = secret_state[SECRET_KEYS[name]];
-    return Array.isArray(saved) ? saved.some(entry => entry.active) : Boolean(saved);
-}
-
-function tavernImageConfigured(ctx) {
-    const config = ctx.extensionSettings.sd;
-    if (!config) return false;
-    const source = config.source;
-    if (Object.hasOwn(IMAGE_SECRET, source)) return hasSecret(IMAGE_SECRET[source]);
-    switch (source) {
-        case 'auto':
-        case 'sdcpp':
-        case 'vlad':
-        case 'drawthings':
-            return Boolean(config[source + '_url']?.trim());
-        case 'extras':
-            return modules.includes('sd');
-        case 'comfy':
-            return config.comfy_type === 'runpod_serverless'
-                ? Boolean(config.comfy_runpod_url?.trim()) && hasSecret('COMFY_RUNPOD')
-                : Boolean(config.comfy_url?.trim());
-        case 'google':
-            return ['MAKERSUITE', 'VERTEXAI', 'VERTEXAI_SERVICE_ACCOUNT'].some(hasSecret);
-        case 'workersai':
-            return Boolean(ctx.chatCompletionSettings?.workers_ai_account_id) && hasSecret('WORKERS_AI');
-        default:
-            return false;
-    }
-}
-
-async function coverGenerator(ctx, provider) {
-    if (provider === 'custom') {
-        const { endpoint, model, secretId } = preferences().imageConnection ?? {};
-        if (!endpoint || !model || !secretId) throw new Error('Configure the cover API in Extensions → NHent AI.');
-        return async description => {
-            const result = await ChatCompletionService.sendRequest({
-                chat_completion_source: 'custom', custom_url: endpoint, secret_id: secretId, model, stream: false,
-                messages: [{ role: 'user', content: description }], custom_include_body: 'modalities: [text, image]',
-            }, false);
-            const message = result.choices?.[0]?.message;
-            const parts = [...(message?.images ?? []), ...(Array.isArray(message?.content) ? message.content : [])];
-            const image = parts.map(part => part.image_url?.url ?? part.image_url).find(url => typeof url === 'string' && url.startsWith('data:image/'));
-            const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(image ?? '');
-            if (!match) throw new Error('The image model must return an inline PNG, JPEG, or WebP through Chat Completions.');
-            return saveBase64AsFile(match[2], 'NHent AI', newId(), match[1].toLowerCase());
-        };
-    }
-    if (provider === 'rakk') {
-        let pipeline;
-        let providers;
-        try {
-            [pipeline, providers] = await Promise.all([
-                import('../rakk-joppie/src/pipeline.js'), import('../rakk-joppie/src/providers.js'),
-            ]);
-        } catch {
-            throw new Error('Rakk Joppie was not found. Install it or select Tavern Image Generation in Settings.');
-        }
-        if (typeof pipeline.generateImageWithRetry !== 'function' || typeof pipeline.persistGeneratedMedia !== 'function'
-            || typeof providers.validateSettings !== 'function') {
-            throw new Error('This Rakk Joppie version does not expose its cover generation functions.');
-        }
-        providers.validateSettings();
-        return async description => {
-            const result = await pipeline.generateImageWithRetry(description, '', undefined, {
-                aspectRatio: '2:3', videoTestMode: false,
-            });
-            const image = typeof result === 'string' ? result : result?.posterDataUrl;
-            if (!image?.startsWith('data:image/')) throw new Error('The image provider did not return a still image.');
-            const saved = await pipeline.persistGeneratedMedia(image, null, { mode: 'nhent-cover' });
-            return saved?.persistedSrc;
-        };
-    }
-
-    const command = ctx.SlashCommandParser?.commands?.imagine;
-    if (command?.source !== 'stable-diffusion' || typeof command.callback !== 'function' || !tavernImageConfigured(ctx)) {
-        throw new Error('Enable SillyTavern Image Generation and configure a provider in Extensions.');
-    }
-    // Call the registered handler with raw arguments instead of interpreting the prompt as STscript.
-    return description => command.callback({
-        quiet: 'true', gallery: 'false', edit: 'false', extend: 'false', width: '832', height: '1216',
-    }, description);
-}
-
 function coverPromptFor(prefs, state) {
-    // Older chats can keep using their local draft until a shared setting is chosen.
-    return prefs.coverPrompt ?? state?.coverPrompt ?? state?.cover?.prompt ?? '';
+    return (prefs.coverPrompt ?? state?.coverPrompt) || DEFAULT_PROMPT;
+}
+
+function imageReady(config) {
+    return Boolean(config?.endpoint && config.model && (config.secretId || config.deviceKeyId));
 }
 
 async function generateCover(state, automatic = false) {
@@ -264,30 +182,35 @@ async function generateCover(state, automatic = false) {
     if (jobs.size || roleplayBusy) throw new Error('Wait for the current model request to finish.');
     const identity = chatIdentity(ctx, state);
     const previousPath = state.cover?.path ?? '';
-    const entered = coverPromptFor(prefs, state).trim().slice(0, 900);
-    let started = false;
+    const config = prefs.imageConnection;
+    if (!imageReady(config)) {
+        if (automatic) return;
+        throw new Error('Connect the cover API and select a model in Extensions → NHent AI.');
+    }
+    const epoch = enableEpoch;
+    const style = prefs.coverStyle ?? DEFAULT_STYLE;
+    const entered = coverPromptFor(prefs, state);
     jobs.set('cover', identity);
     try {
-        const requestImage = await coverGenerator(ctx, prefs.coverProvider ?? 'tavern');
-        if (!matchState(identity)) throw new Error('Return to the original chat to generate its cover.');
-        if (roleplayBusy) throw new Error('Wait for the current model request to finish.');
-        started = true;
         if (automatic) {
             state.coverAutoStatus = 'started';
             saveChatDebounced();
         }
         ui?.refresh();
-        const draft = entered || [
-            state.subjects.char.name, state.title,
-            (state.manualPlot || (!state.plan?.cancelled && state.plan?.beats[0]?.text) || '').slice(0, 320),
-            outputContext(ctx, 1)[0]?.text.replace(/<!--[\s\S]*?-->|<[^>]+>/g, '').slice(0, 450),
-        ].filter(Boolean).join('. ');
-        const prompt = String(draft ?? '').replace(/<(think|thinking)\b[^>]*>[\s\S]*?<\/\1>/gi, '').trim().slice(0, 900);
-        if (!prompt) throw new Error('The model returned an empty cover prompt.');
-        if (!matchState(identity)) throw new Error('Return to the original chat to generate its cover.');
-        const path = localCoverPath(await requestImage('Portrait-oriented graphic novel cover, strong single composition, no lettering. ' + prompt));
+        const system = entered.replaceAll('{{getvar::styl}}', () => style)
+            + '\nReturn a short passage with exactly one ILST img block. Use a single-quoted data-iig-instruction attribute containing valid JSON with style, prompt, aspect_ratio and image_size. This is a private cover draft for the current chat.';
+        const response = await askModel(prefs, system, { title: state.title, participants: Object.values(state.subjects).map(s => s.name),
+            scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text }, 900);
+        if (!prefs.enabled || enableEpoch !== epoch) return;
+        const spec = illustration(response);
+        const image = await renderCover(config, spec, style);
+        if (!prefs.enabled || enableEpoch !== epoch) return;
+        const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
+        if (!match) throw new Error('The image API must return an inline PNG, JPEG or WebP.');
+        const path = localCoverPath(await saveBase64AsFile(match[2], 'NHent AI', newId(), match[1].toLowerCase()));
+        if (enableEpoch !== epoch) return;
         if (!path) throw new Error('Image generation did not return a saved cover. Check the image provider and try again.');
-        const value = { path, prompt: entered };
+        const value = { path, prompt: spec.prompt };
         const live = matchState(identity);
         if (live) {
             live.cover = value;
@@ -300,7 +223,7 @@ async function generateCover(state, automatic = false) {
     } catch (error) {
         if (!automatic) throw error;
         const live = matchState(identity);
-        if (started && live) {
+        if (live && epoch === enableEpoch) {
             live.coverAutoStatus = 'failed';
             saveChatDebounced();
             report(error);
@@ -308,7 +231,7 @@ async function generateCover(state, automatic = false) {
     } finally {
         jobs.delete('cover');
         ui?.refresh();
-        if (!automatic || started) scheduleBackground();
+        scheduleBackground();
     }
 }
 
@@ -319,6 +242,7 @@ async function generateTitle(manualRetry = false) {
         || state.titleStatus === 'failed' && !manualRetry || roleplayBusy || jobs.size
         || getMessageCount(ctx.chat) < 30) return;
     const identity = chatIdentity(ctx, state);
+    const epoch = enableEpoch;
     jobs.set('title', identity);
     ui?.refresh();
     let update;
@@ -334,6 +258,7 @@ async function generateTitle(manualRetry = false) {
     } finally {
         jobs.delete('title');
     }
+    if (epoch !== enableEpoch) return;
     const live = matchState(identity);
     if (live) {
         if (!live.title && live.titleStatus !== 'manual') Object.assign(live, update);
@@ -345,6 +270,7 @@ async function generateTitle(manualRetry = false) {
 }
 
 async function backgroundWork() {
+    if (!preferences().enabled) return;
     const deviceState = stateFor();
     if (deviceState?.deviceJobs?.length && !roleplayBusy && !jobs.size) {
         const job = deviceState.deviceJobs.shift();
@@ -374,6 +300,7 @@ async function backgroundWork() {
 
 function scheduleBackground() {
     clearTimeout(backgroundTimer);
+    if (!preferences().enabled) return;
     backgroundTimer = setTimeout(() => { void backgroundWork().catch(report); }, 180);
 }
 
@@ -441,10 +368,12 @@ async function generatePlot(reuse = false) {
         })),
     };
     const identity = chatIdentity(ctx, state);
+    const enabledAt = enableEpoch;
     jobs.set('plot', identity);
     ui?.refresh();
     try {
         const beats = readBeats(await askModel(preferences(), system, prompt, 500), input);
+        if (enabledAt !== enableEpoch) return;
         const plan = { id: newId(), draftVersion: version, beats, skipped: [] };
         const live = matchState(identity);
         if (!live) defer(identity, 'plot', { plan, version, previousId });
@@ -577,7 +506,7 @@ async function operateDevice(command, state, receipt) {
 }
 
 function prepareGeneration(type, _, dryRun) {
-    if (dryRun && roleplayBusy) return;
+    if (!preferences().enabled || dryRun && roleplayBusy) return;
     attempt = null;
     setPrompt('');
     const ctx = getContext();
@@ -630,6 +559,7 @@ function prepareGeneration(type, _, dryRun) {
 }
 
 async function onReply(index, type) {
+    if (!preferences().enabled) return;
     roleplayBusy = false;
     const ctx = getContext();
     const current = attempt;
@@ -724,41 +654,27 @@ function addTag(state, id, desiredTarget) {
     return tag;
 }
 
-async function saveCustom(data, image = false) {
+async function connect(details) {
+    if (connecting) throw new Error('A connection is already in progress.');
+    connecting = true;
     const prefs = preferences();
-    const config = image ? (prefs.imageConnection ?? {}) : prefs;
-    const url = new URL(data.endpoint.trim());
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-        throw new Error('Enter an HTTP or HTTPS API base URL without credentials, a query, or a fragment.');
-    }
-    const endpoint = url.href.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
-    const model = data.model.trim();
-    if (!model) throw new Error('Enter a model ID.');
-    const key = data.apiKey.trim();
-    if (!key && (!config.secretId || config.endpoint !== endpoint)) throw new Error('Enter the API key for this endpoint.');
-    if (key) {
-        const route = async (action, body) => {
-            const response = await fetch('/api/secrets/' + action, {
-                method: 'POST', headers: getRequestHeaders(), body: body == null ? undefined : JSON.stringify(body),
-            });
-            if (!response.ok) throw new Error('SillyTavern could not save the API key (' + response.status + ').');
-            return response;
-        };
-        const secrets = await (await route('read')).json();
-        const previous = secrets[SECRET_KEYS.CUSTOM]?.find(secret => secret.active)?.id;
-        const { id } = await (await route('write', { key: SECRET_KEYS.CUSTOM, value: key, label: image ? 'NHent AI · Cover' : 'NHent AI · Plot' })).json();
-        if (!id) throw new Error('SillyTavern did not return an API key reference.');
-        if (previous) await route('rotate', { key: SECRET_KEYS.CUSTOM, id: previous });
-        config.secretId = id;
-        await readSecretState();
-    }
-    Object.assign(config, { endpoint, model });
-    if (image) prefs.imageConnection = config;
-    else prefs.connection = 'custom';
-    saveSettingsDebounced();
-    ui?.refresh();
-    ui?.status('Custom connection saved.');
-    if (image) scheduleBackground();
+    try {
+        if (details.mode === 'profile') {
+            const id = details.profileId;
+            const service = getContext().ConnectionManagerRequestService;
+            const models = await profileModels(service, id);
+            const saved = prefs.profileConnections?.[id]?.model || service.getProfile(id).model;
+            (prefs.profileConnections ??= {})[id] = { models, model: models.includes(saved) ? saved : models.length === 1 ? models[0] : '' };
+        } else {
+            const image = details.mode === 'image';
+            const config = await connectEndpoint(image ? prefs.imageConnection ?? {} : prefs, details, image);
+            if (image) prefs.imageConnection = config;
+            else Object.assign(prefs, config);
+        }
+        saveSettingsDebounced();
+        ui?.refresh();
+        scheduleBackground();
+    } finally { connecting = false; }
 }
 
 function queueRewrite(state, tag, target, cooldown) {
@@ -820,8 +736,9 @@ function registerTool() {
             required: ['tag', 'target', 'cooldown'], additionalProperties: false,
         },
         shouldRegister: () => {
+            if (!preferences().enabled || !preferences().bot) return false;
             const state = stateFor();
-            return Boolean(state && preferences().enabled && preferences().bot && (nativeOpenFor === chatIdentity(getContext(), state)
+            return Boolean(state && (nativeOpenFor === chatIdentity(getContext(), state)
                 || deviceHeld(timeline(getContext().chat, state))));
         },
         action: async ({ tag: id, target, cooldown }) => {
@@ -839,8 +756,8 @@ function registerTool() {
 
 function view() {
     const ctx = getContext();
-    const state = stateFor(ctx);
     const prefs = preferences();
+    const state = prefs.enabled ? stateFor(ctx) : null;
     const history = state ? timeline(ctx.chat, state) : null;
     const active = history ? activeEffects(history) : [];
     const pending = history ? nextBeat(state, history) : null;
@@ -851,7 +768,7 @@ function view() {
     const avatar = state?.subjects.char.avatar ?? (state?.subjects.char.id.startsWith('char:')
         ? ctx.characters?.find(ch => 'char:' + ch.avatar === state.subjects.char.id)?.avatar : '');
     return {
-        state, prefs, history, active, pending, clock, canStop, coverPrompt: coverPromptFor(prefs, state),
+        state, prefs, history, active, pending, clock, canStop, coverPrompt: coverPromptFor(prefs, state), coverStyle: prefs.coverStyle ?? DEFAULT_STYLE,
         genders: state ? genders(state) : {}, messageCount: getMessageCount(ctx.chat),
         coverUrl: localCoverPath(state?.cover?.path) || (avatar && avatar !== 'none' ? ctx.getThumbnailUrl?.('avatar', avatar) : ''),
         profiles: ctx.extensionSettings.connectionManager?.profiles ?? [],
@@ -860,22 +777,40 @@ function view() {
 }
 
 async function handle(action, details = {}) {
-    const state = stateFor();
     const prefs = preferences();
     if (action === 'preference') {
         prefs[details.key] = details.value;
         saveSettingsDebounced();
         if (details.key !== 'scale' && details.key !== 'widgetSize') ui.refresh();
-        if (details.key === 'enabled' && !details.value) setPrompt('');
-        if (details.key === 'coverProvider' || details.key === 'enabled' && details.value) scheduleBackground();
+        if (details.key === 'enabled') {
+            enableEpoch++;
+            if (!details.value) {
+                attempt = null;
+                roleplayBusy = false;
+                nativeOpenFor = null;
+                clearTimeout(backgroundTimer);
+                setPrompt('');
+                const state = getContext().chatMetadata?.[KEY];
+                if (state?.coverAutoStatus === 'started') { delete state.coverAutoStatus; saveChatDebounced(); }
+            } else scheduleBackground();
+        }
         return;
     }
-    if (action === 'custom' || action === 'custom-image') return saveCustom(details, action === 'custom-image');
-    if (action === 'cover-prompt') {
-        prefs.coverPrompt = String(details.value ?? '').slice(0, 900);
+    if (action === 'connect') return connect(details);
+    if (action === 'choose-model') {
+        const config = details.mode === 'profile' ? prefs.profileConnections?.[details.profileId] : details.mode === 'image' ? prefs.imageConnection : prefs;
+        if (!config?.models?.includes(details.value)) throw new Error('Connect and choose a model from the list.');
+        config.model = details.value;
+        saveSettingsDebounced();
+        scheduleBackground();
+        return;
+    }
+    if (action === 'cover-prompt' || action === 'cover-style') {
+        prefs[action === 'cover-prompt' ? 'coverPrompt' : 'coverStyle'] = String(details.value ?? '').slice(0, 16000);
         saveSettingsDebounced();
         return;
     }
+    const state = prefs.enabled ? stateFor() : null;
     if (!state) return;
     const { index, value, key } = details;
     switch (action) {
@@ -1054,7 +989,7 @@ function init() {
         attempt = null;
         roleplayBusy = false;
         setPrompt('');
-        stateFor();
+        if (preferences().enabled) stateFor();
         ui.refresh();
         scheduleBackground();
     });

@@ -14,6 +14,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         tools: {},
         registerFunctionTool(tool) { this.tools[tool.name] = tool; },
     };
+    const originalFetch = globalThis.fetch;
     const fixture = {
         ctx, listeners, secrets: {}, events: new Proxy({}, { get: (_, property) => property }),
         async generate(request) {
@@ -34,10 +35,12 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             'export const generateRaw = request => f.generate(request);',
             'export const getRequestHeaders = () => ({}), saveChatDebounced = () => {}, saveSettingsDebounced = () => {}, updateMessageBlock = () => {};',
         ].join('\n'),
+        '/lib.js': 'export const localforage = { createInstance: () => { const m = new Map(); return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k)}; } };',
+        '/scripts/openai.js': 'export const proxies = [];',
         '/scripts/personas.js': 'export const user_avatar = "ari.png";',
         '/scripts/custom-request.js': 'export const ChatCompletionService = { sendRequest: (...args) => globalThis.tagRewriteFixture.imageRequest(...args) };',
-        '/scripts/secrets.js': 'export const SECRET_KEYS = {OPENAI:"openai"}, secret_state = globalThis.tagRewriteFixture.secrets, readSecretState = () => {};',
-        '/scripts/utils.js': 'export const timestampToMoment = value => ({isValid: () => true, toISOString: () => value}); export const saveBase64AsFile = () => "/user/images/test-cover.png";',
+        '/scripts/secrets.js': 'export const SECRET_KEYS = {CUSTOM:"custom"}, secret_state = globalThis.tagRewriteFixture.secrets, readSecretState = () => {};',
+        '/scripts/utils.js': 'export const getBase64Async = () => Promise.resolve(\"data:image/png;base64,AAAA\"); export const timestampToMoment = value => ({isValid: () => true, toISOString: () => value}); export const saveBase64AsFile = () => "/user/images/test-cover.png";',
         './panel.js': 'export const mountPanel = hooks => globalThis.tagRewriteFixture.mount(hooks);',
     };
     const hook = registerHooks({
@@ -196,92 +199,111 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await deviceReply([{ op: 'open' }, { op: 'title', text: 'Disabled access' }]);
         assert.notEqual(view().state.title, 'Disabled access');
 
-        const coverPrompt = 'A midnight shop in the rain';
-        let finishCover;
-        let notifyStarted;
-        const coverStarted = new Promise(resolve => { notifyStarted = resolve; });
-        ctx.extensionSettings.sd = { source: 'auto', auto_url: 'http://127.0.0.1:7860' };
-        ctx.SlashCommandParser = { commands: { imagine: {
-            source: 'stable-diffusion',
-            callback(args, prompt) {
-                assert.equal(args.quiet, 'true');
-                assert.equal(args.gallery, 'false');
-                assert.match(prompt, /A midnight shop in the rain$/);
-                return new Promise(resolve => { finishCover = resolve; notifyStarted(); });
-            },
-        } } };
-        const openingMetadata = ctx.chatMetadata;
-        ctx.chatMetadata.tagRewrite.coverPrompt = coverPrompt;
-        assert.equal(view().coverPrompt, coverPrompt);
-        const coverRequest = handle('generate-cover');
-        await coverStarted;
-        ctx.chatId = 'different-chat';
-        ctx.chatMetadata = {};
-        listeners.get('CHAT_CHANGED')();
-        assert.equal(view().coverPrompt, '');
-        finishCover('/user/images/cover.png');
-        await coverRequest;
-        assert.equal(view().state.cover, undefined);
-        ctx.chatId = 'test-chat';
-        ctx.chatMetadata = openingMetadata;
-        listeners.get('CHAT_CHANGED')();
-        assert.equal(view().coverUrl, '/user/images/cover.png');
-        assert.equal(view().state.cover.prompt, coverPrompt);
-        await handle('reset-cover');
-        assert.equal(view().state.cover, undefined);
-
-        const waitForBackground = () => new Promise(resolve => setTimeout(resolve, 220));
-        ctx.chatId = 'auto-cover-chat';
-        ctx.chatMetadata = {};
-        ctx.chat = Array.from({ length: 29 }, () => ({ name: 'Rin', mes: 'A rainy evening.' }));
-        ctx.extensionSettings.sd = { source: 'openai' };
-        let autoCovers = 0;
-        ctx.SlashCommandParser.commands.imagine.callback = (_, prompt) => {
-            assert.match(prompt, /A glass door$/);
-            autoCovers++;
-            return '/user/images/auto-cover.png';
-        };
-        listeners.get('CHAT_CHANGED')();
-        await handle('title', { value: 'Already titled' });
-        await handle('cover-prompt', { value: 'A glass door' });
-        await waitForBackground();
-        assert.equal(autoCovers, 0);
-        ctx.chat.push({ name: 'Ari', is_user: true, mes: 'I open the glass door.' });
-        listeners.get('MESSAGE_SENT')();
-        await waitForBackground();
-        assert.equal(autoCovers, 0);
-        assert.equal(view().state.coverAutoStatus, undefined);
-        fixture.secrets.openai = [{ active: true }];
-        listeners.get('SECRET_WRITTEN')();
-        await waitForBackground();
-        assert.equal(view().coverUrl, '/user/images/auto-cover.png');
-        listeners.get('MESSAGE_SENT')();
-        await waitForBackground();
-        assert.equal(autoCovers, 1);
-        assert.equal(view().prefs.coverPrompt, 'A glass door');
+        const { DEFAULT_PROMPT, DEFAULT_STYLE } = await import('../illustration.js');
+        assert.equal(view().coverPrompt, DEFAULT_PROMPT);
+        assert.equal(view().coverStyle, DEFAULT_STYLE);
+        await assert.rejects(() => handle('generate-cover'), /Connect the cover API/);
         const prefs = view().prefs;
-        prefs.imageConnection = { endpoint: 'https://image.example/v1', model: 'image-model', secretId: 'image-id' };
-        await handle('custom-image', { ...prefs.imageConnection, apiKey: '' });
-        assert.equal(prefs.connection, 'current');
-        await handle('preference', { key: 'coverProvider', value: 'custom' });
-        fixture.imageRequest = (args, extract) => {
-            assert.equal(args.secret_id, 'image-id');
-            assert.equal(args.custom_url, 'https://image.example/v1');
-            assert.equal(args.model, 'image-model');
-            assert.equal(extract, false);
-            return { choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,AAAA' } }] } }] };
+        const calls = [];
+        const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
+        globalThis.fetch = async (url, opts) => {
+            const body = opts.body && JSON.parse(opts.body);
+            calls.push([url, body]);
+            if (url === '/api/secrets/read') return json({ custom: [{ id:'original', active:true }] });
+            if (url === '/api/secrets/write') return json({ id:'new-secret' });
+            if (url === '/api/secrets/rotate') return json({});
+            if (url.endsWith('chat-completions/status')) return json({ data: [{ id:'model-A' }, { id:'model-B' }] });
+            if (url === 'https://images.example/v1/models') return json({data:[{id:'gpt-image-1'}]});
+            if (url === 'https://images.example/v1/images/generations') {
+                assert.equal(opts.headers.Authorization, 'Bearer image-key');
+                assert.equal(body.size, '1536x1024');
+                assert.match(body.prompt, /Ink style/);
+                return json({data:[{b64_json:'AAAA'}]});
+            }
+            if (url === 'https://gemini.example/v1beta/models') {
+                assert.equal(opts.headers['x-goog-api-key'], 'example-key');
+                return json({models:[{name:'models/img', supportedGenerationMethods:['generateContent']}]});
+            }
+            if (url.endsWith('img:generateContent')) {
+                assert.equal(body.generationConfig.imageConfig.imageSize, '4K');
+                assert.equal(body.generationConfig.imageConfig.aspectRatio, '3:2');
+                assert.match(body.contents[0].parts[0].text, /Ink style/);
+                return json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]});
+            }
+            throw new Error('Unexpected request ' + url);
         };
+        await handle('preference', { key: 'connection', value: 'custom' });
+        await handle('connect', { mode:'custom', endpoint:'https://plot.example', apiKey:'example-key' });
+        assert.equal(prefs.endpoint, 'https://plot.example/v1');
+        assert.deepEqual(prefs.models, ['model-A','model-B']);
+        assert.equal(prefs.model, '');
+        await handle('choose-model', { mode:'custom', value:'model-B' });
+        assert.equal(prefs.model, 'model-B');
+        await assert.rejects(() => handle('connect', {mode:'custom',endpoint:'https://other.example',apiKey:''}), /API key/);
+        await assert.rejects(() => handle('choose-model', {mode:'custom',value:'unknown'}));
+        assert.equal(calls.find(([url]) => url.endsWith('rotate'))[1].id, 'original');
+        const profile = { id:'p', model:'model-A', 'secret-id':'profile-secret', 'api-url':'https://profile.example/v1' };
+        const screen = () => `Some text. [ILST: <img data-iig-instruction='{"style":"ink","prompt":"A quiet arcade, lit by the last sun.","aspect_ratio":"3:2","image_size":"4K"}' src="[IMG:GEN]"> | Arcade] Later.`;
+        ctx.ConnectionManagerRequestService = {
+            getProfile: () => profile, validateProfile: () => ({selected:'openai',source:'custom'}),
+            sendRequest: async (id, messages, tokens, options, override) => {
+                assert.equal(id,'p'); assert.equal(override.model,'model-B');
+                assert.match(messages[0].content, /Ink style/);
+                assert.doesNotMatch(messages[0].content, /getvar/);
+                return {content:screen()};
+            },
+        };
+        await handle('preference', { key:'connection', value:'profile' });
+        await handle('preference', { key:'profileId', value:'p' });
+        await handle('connect', {mode:'profile', profileId:'p'});
+        assert.deepEqual(calls.at(-1)[1].secret_id, 'profile-secret');
+        await handle('choose-model', {mode:'profile',profileId:'p',value:'model-B'});
+        assert.equal(profile.model,'model-A');
+        await handle('cover-style', {value:'Ink style'});
+        await handle('connect',{mode:'image',type:'gemini',endpoint:'https://gemini.example',apiKey:'example-key'});
+        assert.equal(prefs.imageConnection.model,'img');
         await handle('generate-cover');
         assert.equal(view().coverUrl, '/user/images/test-cover.png');
-        ctx.chatId = 'test-chat';
-        ctx.chatMetadata = openingMetadata;
+        await handle('reset-cover');
+        await handle('connect',{mode:'image',type:'images',endpoint:'https://images.example',apiKey:'image-key'});
+        await handle('generate-cover');
+        assert.equal(view().coverUrl, '/user/images/test-cover.png');
+        await handle('reset-cover');
+        await handle('connect',{mode:'image',type:'chat',endpoint:'https://image.example/v1',apiKey:'example-key'});
+        await handle('choose-model', {mode:'image',value:'model-A'});
+        let finishImage, started;
+        const generating = new Promise(resolve => { started = resolve; });
+        const imageResult = {choices:[{message:{images:[{image_url:{url:'data:image/png;base64,AAAA'}}]}}]};
+        fixture.imageRequest = (args, extract) => {
+            assert.equal(args.model,'model-A'); assert.equal(extract,false);
+            assert.equal(args.custom_url,'https://image.example/v1');
+            assert.equal(args.secret_id,'new-secret');
+            assert.match(args.messages[0].content,/Ink style/);
+            started(); return new Promise(resolve => { finishImage = resolve; });
+        };
+        const metadata = ctx.chatMetadata;
+        const pending = handle('generate-cover');
+        await generating;
+        ctx.chatId = 'other'; ctx.chatMetadata = {}; listeners.get('CHAT_CHANGED')();
+        finishImage(imageResult); await pending;
+        assert.equal(view().state.cover,undefined);
+        ctx.chatId = 'test-chat'; ctx.chatMetadata = metadata; listeners.get('CHAT_CHANGED')();
+        assert.equal(view().coverUrl,'/user/images/test-cover.png');
+        ctx.chatId = 'auto'; ctx.chatMetadata = {}; ctx.chat = Array.from({length:29}, () => ({mes:'Sunset.'}));
         listeners.get('CHAT_CHANGED')();
-        assert.equal(view().coverPrompt, 'A glass door');
-        ctx.chatId = null;
-        await handle('cover-prompt', { value: '' });
-        ctx.chatId = 'test-chat';
-        assert.equal(view().coverPrompt, '');
+        await handle('title',{value:'Existing title'});
+        let images = 0;
+        fixture.imageRequest = () => { images++; return imageResult; };
+        const pause = () => new Promise(resolve => setTimeout(resolve,250));
+        await pause(); assert.equal(images,0);
+        await handle('preference',{key:'enabled',value:false});
+        ctx.chat.push({mes:'Dusk.'}); listeners.get('MESSAGE_SENT')();
+        await pause(); assert.equal(images,0); assert.equal(view().state,null);
+        await handle('preference',{key:'enabled',value:true});
+        await pause(); assert.equal(images,1);
+        assert.equal(view().coverUrl,'/user/images/test-cover.png');
     } finally {
+        globalThis.fetch = originalFetch;
         hook.deregister();
         delete globalThis.tagRewriteFixture;
         delete globalThis.jQuery;
