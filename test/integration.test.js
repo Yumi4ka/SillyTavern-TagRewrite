@@ -19,7 +19,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         ctx, listeners, secrets: {}, events: new Proxy({}, { get: (_, property) => property }),
         async generate(request) {
             requests.push(request);
-            return '{"beats":[{"slot":1,"text":"The light catches the new frames.","trigger":"","cooldown":5},{"slot":2,"text":"The next effect occurs when the clue is discovered.","trigger":"the clue is discovered","cooldown":30}]}';
+            return '{"beats":[{"slot":1,"text":"The light catches the new frames.","trigger":"","cooldown":0},{"slot":2,"text":"The next effect occurs when the clue is discovered.","trigger":"the clue is discovered","cooldown":6}]}';
         },
         mount(api) { this.panel = api; return { refresh() {}, status() {} }; },
     };
@@ -33,7 +33,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             'export const event_types = f.events;',
             'export const extension_prompt_types = { IN_CHAT: 1 }, extension_prompt_roles = { SYSTEM: 0 };',
             'export const generateRaw = request => f.generate(request), generateRawData = request => f.generate(request), extractMessageFromData = data => typeof data === "string" ? data : data.choices?.[0]?.message?.content;',
-            'export const getRequestHeaders = () => ({}), saveChatDebounced = () => {}, saveSettingsDebounced = () => {}, updateMessageBlock = () => {};',
+            'export const getRequestHeaders = () => ({}), saveChatDebounced = () => {}, saveSettings = async () => {}, saveSettingsDebounced = () => {}, updateMessageBlock = () => {};',
         ].join('\n'),
         '/scripts/tokenizers.js': 'export const getTokenCountAsync = text => Math.ceil(text.length / 4);',
         '/lib.js': 'export const localforage = { createInstance: () => { const m = new Map(); return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k)}; } };',
@@ -87,6 +87,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('generate');
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 2048);
+        assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, 'Start with the letter.');
+        assert.match(requests[0].systemPrompt, /short stage synopsis/);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
         assert.match(firstPlot, /light catches/);
@@ -126,7 +128,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         reply('A camera starts recording.\n[[TR_APPLIED]]');
         assert.doesNotMatch(ctx.chat.at(-1).mes, /TR_APPLIED/);
         assert.equal(view().active.length, 2);
-        assert.equal(view().clock.remaining, 30);
+        assert.equal(view().clock, null);
         const cancel = ctx.tools.tagrewrite_cancel_all;
         assert.equal(cancel.shouldRegister(), false);
         await handle('preference', { key: 'bot', value: true });
@@ -159,13 +161,36 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
 
         await handle('add', { key: 'glasses' });
         await handle('apply-plot');
-        prepare(); assert.match(ctx.injection, /TR_CD/);
-        reply('The frames appear. [[TR_CD:17]]');
-        assert.equal(ctx.chat.at(-1).mes, 'The frames appear.');
-        assert.equal(view().clock.remaining, 17);
+        prepare(); assert.match(ctx.injection, /Apply now/);
+        reply('The frames appear.');
+        assert.equal(view().clock, null);
         await handle('cancel-all');
         prepare(); assert.match(ctx.injection, /return to normal/);
         reply('The glasses fade.');
+
+        // Independent delays start together. Reset one while another tag is already ready.
+        await handle('add', { key:'stockings', value:'user' });
+        await handle('generate');
+        assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, 'Rin follows a lost letter.');
+        assert.equal(view().waiting[0].wait, 6);
+        ctx.generate = async (type, options) => {
+            assert.equal(type, 'normal'); assert.equal(options.automatic_trigger, true);
+            prepare(); assert.match(ctx.injection, /Slot 1:/); assert.match(ctx.injection, /Slot 2:/);
+            assert.doesNotMatch(ctx.injection, /delayed for/);
+            await reply('Both changes appear.');
+        };
+        const draft = new EventTarget();
+        draft.value = 'My unsent message.';
+        globalThis.document = {querySelector:() => draft};
+        const trigger = ctx.generate;
+        ctx.generate = (...args) => { assert.equal(draft.value,''); draft.dispatchEvent(new Event('input')); return trigger(...args); };
+        try { await handle('reset-delay', {index:1, key:view().state.plan.id}); }
+        finally { delete globalThis.document; }
+        assert.equal(draft.value, 'My unsent message.');
+        assert.equal(view().active.length, 2);
+        assert.equal(view().waiting.length, 0);
+        await handle('cancel-all');
+        prepare(); await reply('The changes fade.');
 
         const deviceReply = actions => reply('Rin taps the screen.\n<!--nhent ' + JSON.stringify(actions) + '-->');
         prepare();
@@ -205,6 +230,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.notEqual(view().state.title, 'Not in hand');
         listeners.get('GENERATION_STOPPED')();
 
+        // No open handshake, native tools, or generation-start event.
+        await reply('Rin opens NHent AI and selects glasses and stockings.');
+        assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','stockings']);
+        await new Promise(resolve => setTimeout(resolve, 270));
+        assert.deepEqual(view().state.plan.beats.map(item => item.id), ['glasses','stockings']);
+        fixture.generate = async request => request.responseLength === 240
+            ? '{"tags":[{"tag":"maid","target":"char"},{"tag":"glasses","target":"char"}]}' : generate.call(fixture,request);
+        prepare();
+        await reply('Рин открывает NHent AI и выбирает несколько тегов.');
+        await new Promise(resolve => setTimeout(resolve, 550));
+        assert.deepEqual(view().state.plan.beats.map(item => item.id), ['maid','glasses']);
+        fixture.generate = generate;
         const readScreen = ctx.tools.tagrewrite_open;
         assert.ok(readScreen.shouldRegister());
         prepare();
@@ -308,7 +345,12 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('choose-model', {mode:'profile',profileId:'p',value:'model-B'});
         assert.equal(profile.model,'model-A');
         await handle('cover-style', {value:'Ink style'});
-        await handle('connect',{mode:'image',type:'gemini',endpoint:'https://gemini.example',apiKey:'example-key'});
+        await handle('connect',{mode:'image',type:'gemini',endpoint:'https://unavailable.example',apiKey:'saved-during-outage',saveOnly:true});
+        await assert.rejects(() => handle('connect',{mode:'image',type:'gemini',endpoint:'https://unavailable.example',apiKey:''}), /Unexpected request/);
+        assert.ok(view().prefs.imageConnection.deviceKeyId);
+        assert.ok(!JSON.stringify(view().prefs).includes('saved-during-outage'));
+        await handle('connect',{mode:'image',type:'gemini',endpoint:'https://gemini.example',apiKey:'example-key',saveOnly:true});
+        await handle('connect',{mode:'image',type:'gemini',endpoint:'https://gemini.example',apiKey:''});
         assert.equal(prefs.imageConnection.model,'img');
         await handle('generate-cover');
         assert.equal(view().coverUrl, '/user/images/test-cover.png');

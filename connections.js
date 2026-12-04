@@ -35,7 +35,7 @@ export async function profileModels(service, id) {
         siliconflow_endpoint: url, minimax_endpoint: url, workers_ai_account_id: url });
 }
 
-function baseUrl(input, type) {
+export function baseUrl(input, type) {
     const url = new URL(input.trim());
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('Enter an HTTP(S) API base URL.');
     url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/(?:models|images\/generations|chat\/completions)$/, '');
@@ -57,6 +57,34 @@ async function direct(url, key, type, body) {
         referrerPolicy: 'no-referrer', body: body instanceof FormData ? body : body && JSON.stringify(body) });
     if (!response.ok) throw new Error('Image API returned HTTP ' + response.status + '.');
     return response.json();
+}
+
+async function writeChatKey(value, image) {
+    const key = SECRET_KEYS.CUSTOM;
+    const previous = (await (await post('secrets/read', {})).json())[key]?.find(item => item.active);
+    const { id } = await (await post('secrets/write', {key, value, label:'NHent AI · ' + (image ? 'Cover' : 'Plot')})).json();
+    if (!id) throw new Error('Could not save the API key.');
+    if (previous && previous.id !== id) await post('secrets/rotate', {key, id:previous.id});
+    await readSecretState();
+    return id;
+}
+
+export async function saveCoverCredential(old, input) {
+    const type = input.type;
+    if (!['chat','gemini','images'].includes(type)) throw new Error('Unknown API type.');
+    const endpoint = baseUrl(input.endpoint, type);
+    const config = old?.endpoint === endpoint && old.type === type ? {...old} : {type, endpoint, models:[], model:''};
+    const key = input.apiKey.trim();
+    if (type === 'chat') {
+        if (key) config.secretId = await writeChatKey(key, true);
+        if (!config.secretId) throw new Error('Enter the API key for this endpoint.');
+    } else if (key) {
+        config.deviceKeyId ||= 'image-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+        await deviceKeys.setItem(config.deviceKeyId, {type, endpoint, key});
+    } else {
+        await deviceKey(config);
+    }
+    return config;
 }
 
 // Tavern's custom chat backend accepts a secret reference on both status and generation requests.
@@ -84,22 +112,18 @@ export async function connectEndpoint(old, input, image) {
             page = type === 'gemini' ? data.nextPageToken : '';
         } while (page && !pages.has(page));
         config.models = modelIds({ data: models });
-        config.deviceKeyId = same && old.deviceKeyId || 'image-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
-        await deviceKeys.setItem(config.deviceKeyId, { type, endpoint, key: value });
+        config.deviceKeyId = old.deviceKeyId;
     } else {
         let id = same && old.secretId;
         if (!key && !id) throw new Error('Enter the API key for this endpoint.');
         if (key) {
-            const previous = (await (await post('secrets/read', {})).json())[SECRET_KEYS.CUSTOM]?.find(s => s.active);
-            id = (await (await post('secrets/write', { key: SECRET_KEYS.CUSTOM, value: key, label: 'NHent AI · ' + (image ? 'Cover' : 'Plot') })).json()).id;
-            if (!id) throw new Error('Could not save the API key.');
+            id = await writeChatKey(key, image);
             try {
-                if (previous) await post('secrets/rotate', { key: SECRET_KEYS.CUSTOM, id: previous.id });
                 config.models = await statusModels('chat-completions', { chat_completion_source:'custom', custom_url:endpoint, secret_id:id });
             } catch (error) {
                 await post('secrets/delete', { key: SECRET_KEYS.CUSTOM, id });
                 throw error;
-            } finally { await readSecretState(); }
+            }
         } else {
             config.models = await statusModels('chat-completions', { chat_completion_source:'custom', custom_url:endpoint, secret_id:id });
         }

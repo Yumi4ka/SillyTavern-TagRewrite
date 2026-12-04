@@ -61,9 +61,9 @@ test('gender-sensitive effects and solo variants resolve independently', () => {
 test('chat title and plot output honor the word cap and slot order', () => {
     assert.equal(readTitle('Title: one two three four five six seven eight nine ten eleven'), 'one two three four five six seven eight nine ten');
     const input = snapshotSelection([selected('glasses'), selected('ahegao')]);
-    const beats = readBeats('{"beats":[{"slot":1,"text":"First","trigger":"ignore","cooldown":5},{"slot":2,"text":"Second","trigger":"later","cooldown":30}]}', input);
-    assert.deepEqual(beats.map(beat => beat.cooldown), [5, 30]);
-    for (const cooldown of [4, 31, 5.5, null]) {
+    const beats = readBeats('{"beats":[{"slot":1,"text":"First","trigger":"ignore","cooldown":5},{"slot":2,"text":"Second","trigger":"later","cooldown":20}]}', input);
+    assert.deepEqual(beats.map(beat => beat.cooldown), [5, 20]);
+    for (const cooldown of [-1, 21, 5.5]) {
         assert.throws(() => readBeats(JSON.stringify({ beats: [{ slot: 1, text: 'First', cooldown }] }), input.slice(0, 1)), /invalid plot format/);
     }
     assert.equal(beats[0].trigger, '');
@@ -74,6 +74,8 @@ test('chat title and plot output honor the word cap and slot order', () => {
 test('effects follow the active swipe and cooldown counts completed replies', () => {
     const state = create();
     state.plan = { id: 'plan', skipped: [], beats: snapshotSelection([selected('glasses'), selected('glasses')]) };
+    state.plan.startTurn = 1;
+    state.plan.beats[1].cooldown = 5;
     const response = { swipe_id: 0, swipe_info: [{}, {}] };
     stampMessage(response, { epoch: state.epoch, planId: 'plan', index: 0, eventId: 'first', beat: state.plan.beats[0] });
     const hidden = { ...response, is_system: true };
@@ -84,4 +86,19 @@ test('effects follow the active swipe and cooldown counts completed replies', ()
     assert.equal(activeEffects(timeline([response], state)).length, 0);
     response.swipe_id = 1;
     assert.equal(nextBeat(state, timeline([response], state)).index, 0);
+});
+
+test('personal tags use the chosen participant and a 70/30 random split', () => {
+    const state = create();
+    assert.equal(TAG_BY_ID.get('tomgirl').label, 'femboy');
+    for (const id of ['netorare','cheating','blackmail','sister','brother','harem','filming','selfcest']) {
+        assert.deepEqual(targetsFor(TAG_BY_ID.get(id), state, profiles), ['char','user']);
+    }
+    const onlyGlasses = {...filters, tags:TAGS.map(tag => tag.id).filter(id => id !== 'glasses')};
+    let chars = 0;
+    for (let i = 0; i < 100; i++) {
+        const [tag] = randomSelection(state, profiles, onlyGlasses, 1, () => i / 100).selected;
+        if (tag.target === 'char') chars++;
+    }
+    assert.equal(chars,70);
 });

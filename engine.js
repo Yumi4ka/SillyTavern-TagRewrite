@@ -75,7 +75,8 @@ export function randomSelection(state, genders, filters, count, random = Math.ra
         const index = Math.floor(random() * availableTypes.length);
         const [type] = availableTypes.splice(index, 1);
         const { tag, targets } = pick(pool.get(type), random);
-        selected.push({ id: tag.id, target: pick(targets, random), locked: false, rolled: true });
+        const target = targets.includes('char') && targets.includes('user') ? (random() < 0.7 ? 'char' : 'user') : targets[0];
+        selected.push({ id: tag.id, target, locked: false, rolled: true });
     }
 
     for (const item of locked) {
@@ -117,10 +118,10 @@ export function readBeats(output, input) {
             || unacceptable.test(raw.text.trim()) || (raw.trigger != null && typeof raw.trigger !== 'string')
             || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','text','trigger','cooldown'].includes(k))) throw invalid();
         const tag = TAG_BY_ID.get(item.id);
-        if (!Number.isInteger(raw.cooldown) || raw.cooldown < 5 || raw.cooldown > 30) {
+        if (raw.cooldown != null && (!Number.isInteger(raw.cooldown) || raw.cooldown < 0 || raw.cooldown > 20)) {
             throw invalid();
         }
-        return { ...item, text: raw.text.trim(), cooldown: raw.cooldown,
+        return { ...item, text: raw.text.trim(), cooldown: raw.cooldown ?? 0,
             trigger: tag.conditional ? String(raw.trigger ?? '').trim() : '' };
     });
 }
@@ -137,7 +138,10 @@ export function timeline(messages, state) {
         const stamp = messageStamp(message);
         if (message.is_user || (message.is_system && !stamp)) continue;
         turns++;
-        if (stamp?.epoch === state.epoch) events.push({ ...stamp, turn: turns });
+        if (stamp?.epoch === state.epoch) {
+            events.push({ ...stamp, turn: turns });
+            for (const effect of stamp.applied ?? []) events.push({...effect, turn:turns});
+        }
     }
     return { events, turns, released: new Set(state.released ?? []) };
 }
@@ -158,22 +162,20 @@ export function clearStamp(message) {
     if (swipe?.extra) delete swipe.extra[META];
 }
 
-export function nextBeat(state, history) {
+export function pendingBeats(state, history) {
     const plan = state.plan;
-    if (!plan || plan.cancelled) return null;
+    if (!plan || plan.cancelled) return [];
     const done = new Set(history.events.filter(event => event.planId === plan.id).map(event => event.index));
-    const index = plan.beats.findIndex((_, i) => !done.has(i) && !plan.skipped.includes(i));
-    if (index === -1) return null;
-    const beat = plan.beats[index];
-    return { index, planId: plan.id, beat, wait: cooldownClock(history)?.remaining ?? 0 };
+    const elapsed = Math.max(0, history.turns - (plan.startTurn ?? history.turns));
+    return plan.beats.flatMap((beat, index) => {
+        if (done.has(index) || plan.skipped.includes(index)) return [];
+        const wait = Math.max(0, (beat.cooldown ?? 0) - elapsed);
+        return [{ index, planId:plan.id, beat, wait }];
+    });
 }
 
-export function cooldownClock(history) {
-    const last = history.events.findLast(event => event.beat);
-    if (!last) return null;
-    const total = last.beat.cooldown ?? 5;
-    const remaining = Math.max(0, total - (history.turns - last.turn));
-    return remaining ? { remaining, total, id: last.beat.id } : null;
+export function nextBeat(state, history) {
+    return pendingBeats(state, history)[0] ?? null;
 }
 
 export function stopRewrites(state, history) {

@@ -44,7 +44,7 @@ add('Appearance', 'Style', [
     ['gyaru', 12900, 'The target acquires gyaru-inspired makeup, hair styling, and styling details.'],
     ['piercing', 14200, 'One fitting piercing appears. Vary its location between plausible options.'],
     ['crotch tattoo', 7300, 'A small tattoo appears near the target’s hip or groin.'],
-    ['tomgirl', 22500, 'The target acquires a feminine style and presentation while keeping their gender.'],
+    ['femboy', 22500, 'The target acquires a feminine style and presentation while keeping their gender.', { id:'tomgirl' }],
     ['tomboy', 7600, 'The target acquires a masculine or androgynous style while keeping their gender.'],
 ]);
 add('Appearance', 'Hair', [
@@ -147,21 +147,21 @@ add('Dynamics', 'Power', [
     ['orgasm denial', 3200, 'The target becomes inclined to delay or deny climax as part of the current dynamic.', NEARBY],
 ]);
 add('Dynamics', 'Relationships', [
-    ['netorare', 44700, ['The target believes a partner is being unfaithful and has a conflicted but intrigued reaction.', 'The target believes they are the unfaithful partner and enjoys the imagined betrayal.'], PAIR],
-    ['cheating', 29800, ['The target believes their partner is cheating and is distressed by it.', 'The target believes they are cheating and feels guilty or unhappy about it.'], PAIR],
-    ['blackmail', 11700, ['The target believes another participant is blackmailing them.', 'The target believes they have leverage over another participant.'], PAIR],
-    ['sister', 24700, ['One participant starts perceiving the other as an adult stepsister.', 'An adult sister already established in the story appears.'], PAIR],
-    ['brother', 2600, ['One participant starts perceiving the other as an adult stepbrother.', 'An adult brother already established in the story appears.'], PAIR],
-    ['milf', 54000, ['The adult target gains a mature maternal presence.', 'A confident mature woman enters the scene.'],
+    ['netorare', 44700, ['The target believes a partner is being unfaithful and has a conflicted but intrigued reaction.', 'The target believes they are the unfaithful partner and enjoys the imagined betrayal.'], NEARBY],
+    ['cheating', 29800, ['The target believes their partner is cheating and is distressed by it.', 'The target believes they are cheating and feels guilty or unhappy about it.'], NEARBY],
+    ['blackmail', 11700, ['The target believes another participant is blackmailing them.', 'The target believes they have leverage over another participant.'], NEARBY],
+    ['sister', 24700, ['The selected target is perceived as an adult stepsister.', 'The selected target’s established adult sister appears.'], NEARBY],
+    ['brother', 2600, ['The selected target is perceived as an adult stepbrother.', 'The selected target’s established adult brother appears.'], NEARBY],
+    ['milf', 54000, ['The adult target gains a mature maternal presence.', 'A confident mature woman approaches the selected target.'],
         { soloEffect: 'The adult target gains a mature maternal presence.' }],
-    ['dilf', 32900, ['The adult target gains a mature paternal presence.', 'A confident mature man enters the scene.'],
+    ['dilf', 32900, ['The adult target gains a mature paternal presence.', 'A confident mature man approaches the selected target.'],
         { soloEffect: 'The adult target gains a mature paternal presence.' }],
 ]);
 add('Entities', 'Visitors', [
     ['group', 127500, 'A small group of visibly excited adults arrives. Choose their genders to fit the scene.'],
-    ['harem', 17300, 'Several adult NPCs show up and openly flirt with the focal character.'],
+    ['harem', 17300, 'Several adult NPCs show up and openly flirt with the selected target.', { target:'person' }],
     ['robot', 2700, 'A humanoid robot enters the scene with its own immediate goal.'],
-    ['selfcest', 1400, 'An adult magical double of the focal character appears and attempts to charm them.'],
+    ['selfcest', 1400, 'An adult magical double of the selected target appears and attempts to charm them.', { target:'person' }],
 ], ENTITY);
 add('Entities', 'Creatures', [
     ['tentacles', 25800, 'An unexpected, hostile tentacled creature arrives with a reproductive motive. Use its arrival as the change and let characters react.'],
@@ -176,7 +176,7 @@ add('Scene', 'Props and constraints', [
     ['no penetration', 11000, 'All activity in the scene avoids penetration. This rule remains in effect while the tag is active.', { ...SCENE, constraint: true }],
 ]);
 add('Scene', 'Events', [
-    ['filming', 13600, ['A camera starts recording the scene.', 'A participant starts making a recording when it fits.'], { ...SCENE, ...NEARBY }],
+    ['filming', 13600, ['A camera starts recording the selected target.', 'The selected target starts making a recording when it fits.'], NEARBY],
     ['time stop', 1500, 'Time temporarily stops around the focal participant. Establish what remains able to move.', SCENE],
     ['body swap', 2400, 'The two participants swap bodies. Keep the minds and bodies separately identified.', PAIR],
     ['rape', 66400, '', { id: 'slap-reaction', local: true, multiplayer: true, ...EVENT }],

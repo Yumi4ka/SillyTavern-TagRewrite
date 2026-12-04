@@ -2,6 +2,9 @@ import { TAGS, TAG_BY_ID, TYPES, countLabel } from './catalog.js';
 import { targetsFor } from './engine.js';
 
 const RU = {
+    'Download cover': 'Скачать обложку', 'Apply to': 'К кому применить', 'Save key': 'Сохранить ключ',
+    'Ready': 'Готово к применению', 'When appropriate': 'При подходящем случае',
+    'Reset cooldown': 'Сбросить КД', 'Delay cleared. The tag is ready for the next reply.': 'КД сброшен. Тег готов к следующему ответу.',
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
@@ -39,7 +42,7 @@ const RU = {
     'Custom image model (Chat Completions)': 'Своя модель изображений (Chat Completions)',
     'Cover settings': 'Настройки обложки', 'Your plot': 'Свой сюжет',
     'Write a plot for this chat…': 'Напиши сюжет для этого чата…', 'Apply plot': 'Применить сюжет',
-    'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'До следующего тега', 'Replies left': 'Осталось ответов',
+    'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'Задержка эффекта', 'Replies left': 'Осталось ответов',
     'Stopped': 'Остановлен',
     'Restore reality': 'Снять все эффекты', 'All rewrites stopped.': 'Действие магии прекращено.',
     'Shared across chats. Leave empty to use the current scene.': 'Для всех чатов. Оставь пустым, чтобы взять за основу текущую сцену.',
@@ -137,6 +140,7 @@ function icon(name) {
         Title: 'M3 4h11a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2Zm3 0v14M8 8h5',
         Tags: 'M3 3h7l8 8-7 7-8-8Zm4 4h.01',
         Settings: 'M3 6h6m4 0h4M3 14h2m4 0h8M9 4v4m4-4v4M5 12v4m4-4v4M9 4h4m-4 4h4M5 12h4m-4 4h4',
+        Download: 'M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4',
         Cover: 'M3 4h14v12H3Zm0 10 5-5 3 3 2-2 4 4M13 7h.01',
         Plot: 'M4 3h12v14H4Zm3 4h6m-6 3h6m-6 3h4',
         Exclusions: 'M3 5h14M5 10h10m-7 5h4',
@@ -170,6 +174,7 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
         ${image ? '<small data-device-note data-label="This image key is saved on this device."></small>' : ''}
         <button data-mode="profile custom" type="submit" class="menu_button" data-label="Connect"></button>
+        ${image ? '<button type="submit" data-save-key data-mode="custom" class="menu_button" data-label="Save key"></button>' : ''}
         <label data-mode="profile custom"><span data-label="Model"></span><select name="model" class="text_pole"></select></label>
         <div role="status" aria-live="polite"></div>`;
     root.innerHTML = `<button type="button" class="inline-drawer-toggle inline-drawer-header" aria-expanded="false" aria-controls="nhent-ai-connections">
@@ -291,11 +296,16 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
             sizeOutput.value = sizeSlider.value + ' px';
             resizeWidget(sizeSlider.value);
         } else if (target.name === 'endpoint' || target.name === 'apiKey') {
-            if (target.name === 'endpoint') target.form.elements.apiKey.value = '';
             target.form.querySelector('[role="status"]').textContent = '';
             sync(view());
         } else if (target === imageControls.coverPrompt || target === imageControls.coverStyle) {
             void handle(target === imageControls.coverStyle ? 'cover-style' : 'cover-prompt', { value: target.value });
+        }
+    });
+    coverForm.addEventListener('focusout', event => {
+        if (busy || coverForm.contains(event.relatedTarget) || !imageControls.apiKey.value.trim()) return;
+        if (imageControls.endpoint.value && imageControls.endpoint.validity.valid) {
+            coverForm.requestSubmit(coverForm.querySelector('[data-save-key]'));
         }
     });
     root.addEventListener('submit', async event => {
@@ -306,16 +316,17 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
         const mode = form === coverForm ? 'image' : controls.connection.value;
         if (mode === 'current') return;
         const status = form.querySelector('[role="status"]');
+        const saveOnly = mode === 'image' && event.submitter?.hasAttribute('data-save-key');
         busy = true;
         sync(view());
         for (const node of [controls.connection, controls.profileId, imageControls.apiType]) node.disabled = true;
         status.textContent = translate('Connecting…');
         try {
-            await handle('connect', { mode, profileId: controls.profileId.value, type: imageControls.apiType.value,
+            await handle('connect', { mode, saveOnly, profileId: controls.profileId.value, type: imageControls.apiType.value,
                 endpoint: fields.endpoint.value, apiKey: fields.apiKey.value });
             fields.apiKey.value = '';
             if (mode !== 'profile') fields.endpoint.value = (mode === 'image' ? view().prefs.imageConnection : view().prefs).endpoint;
-            status.textContent = translate('Connected');
+            status.textContent = translate(saveOnly ? 'Key saved' : 'Connected');
         } catch (error) { status.textContent = translate(error.message); }
         finally {
             busy = false;
@@ -412,7 +423,23 @@ export function mountPanel({ view, handle, report }) {
     document.body.append(panel);
     const widgetDrag = enableDrag(launch, 'nhent-ai.widget-position', () => true, { x: 0.96, y: 0.77 });
     const panelDrag = enableDrag(panel, 'nhent-ai.panel-position', target => target.closest('.tr-brandbar') && !target.closest('button'));
-    const refreshConnections = mountConnectionDrawer(view, handle, value => adjustSize('widgetSize', value), () => {
+    const sizeKey = 'nhent-ai.widget-size';
+    let localSize;
+    try {
+        const saved = localStorage.getItem(sizeKey);
+        if (saved && Number.isFinite(Number(saved))) localSize = sizeValue('widgetSize', saved);
+    } catch { /* Storage can be disabled. */ }
+    function setWidgetSize(value) {
+        localSize = sizeValue('widgetSize', value);
+        try { localStorage.setItem(sizeKey, String(localSize)); } catch { /* Keep the Tavern setting as fallback. */ }
+        adjustSize('widgetSize', localSize);
+        void handle('preference', {key:'widgetSize', value:localSize});
+    }
+    function panelView() {
+        const data = view();
+        return localSize == null ? data : {...data, prefs:{...data.prefs, widgetSize:localSize}};
+    }
+    const refreshConnections = mountConnectionDrawer(panelView, handle, setWidgetSize, () => {
         widgetDrag.reset();
         panelDrag.reset();
     });
@@ -421,6 +448,7 @@ export function mountPanel({ view, handle, report }) {
     let sort = 'Popular';
     let plotOpen = false;
     let selectionOpen = false;
+    let targetPicker = null;
     let redrawPending = false;
     let feedback = '';
     let failed = false;
@@ -449,6 +477,8 @@ export function mountPanel({ view, handle, report }) {
         const title = '<label class="tr-title-edit"><textarea class="tr-title-input" rows="1" data-action="title" maxlength="120" placeholder="'
             + t('New Chat') + '" aria-label="' + t('Title') + '">' + escape(state.title) + '</textarea>'
             + '<span aria-hidden="true">✎</span></label>';
+        const download = state.cover && data.coverUrl ? '<a class="tr-cover-download" href="' + escape(data.coverUrl)
+            + '" download aria-label="' + t('Download cover') + '" title="' + t('Download cover') + '">' + icon('Download') + '</a>' : '';
         const titleStatus = titleBusy ? '<small>' + t('Naming chat…') + '</small>'
             : state.titleStatus === 'failed' ? button(t('Retry title'), 'retry-title') : '';
         const selected = Object.entries(ROLES).flatMap(([target, role]) => {
@@ -463,7 +493,7 @@ export function mountPanel({ view, handle, report }) {
         const hasEffects = active.length || clock || pending || data.canStop;
         return [
             '<section class="tr-title-card"><div class="tr-title-hero">' + cover + '<div class="tr-titleline">'
-                + title + titleStatus + '</div></div>',
+                + '<div class="tr-title-actions">' + title + download + '</div>' + titleStatus + '</div></div>',
             '<dl class="tr-metadata">',
             row(t('Characters'), Object.values(state.subjects).map(subject => '<span class="tr-person">' + escape(subject.name) + '</span>').join('')),
             row(t('Tags'), selected || '<span class="tr-num">0</span>',
@@ -477,11 +507,13 @@ export function mountPanel({ view, handle, report }) {
                 return '<div><span>' + escape(tag.label) + ' · ' + t(ROLES[beat.target]) + '</span>'
                     + button('×', 'release', 'data-key="' + escape(beat.eventId) + '" aria-label="' + t('End effect') + '"') + '</div>';
             }).join('') + '</section>' : '',
-            (clock || pending) ? '<section class="tr-timing">' + (pending ? '<div class="tr-next"><span>' + t('Next') + ' · ' + escape(TAG_BY_ID.get(pending.beat.id)?.label)
-                + '</span>' + button(t('Skip'), 'skip') + '</div>' : '')
-                + (clock ? '<label class="tr-clock"><span>' + escape(TAG_BY_ID.get(clock.id)?.label) + ' · ' + t('Replies left') + '</span><strong>' + clock.remaining
-                    + ' / ' + clock.total + '</strong><progress aria-label="' + t('Cooldown') + '" value="' + clock.remaining
-                    + '" max="' + clock.total + '"></progress></label>' : '') + '</section>' : '',
+            (clock || pending) ? '<section class="tr-timing">' + (data.steps ?? []).filter(step => !step.wait).map(({beat, index}) =>
+                '<div class="tr-next"><span>' + escape(TAG_BY_ID.get(beat.id)?.label) + ' · ' + t(TAG_BY_ID.get(beat.id)?.conditional && !beat.forced ? 'When appropriate' : 'Ready')
+                + '</span>' + button(t('Skip'), 'skip', 'data-index="' + index + '"') + '</div>').join('')
+                + (data.waiting ?? []).map(({beat, index, wait, planId}) => '<div class="tr-clock"><span>' + escape(TAG_BY_ID.get(beat.id)?.label)
+                    + ' · ' + escape(state.subjects[beat.target]?.name || t(ROLES[beat.target])) + '</span><strong>' + wait + ' / ' + beat.cooldown
+                    + '</strong><progress aria-label="' + t('Cooldown') + '" value="' + wait + '" max="' + beat.cooldown + '"></progress>'
+                    + button(t('Reset cooldown'), 'reset-delay', 'data-index="' + index + '" data-key="' + escape(planId) + '"') + '</div>').join('') + '</section>' : '',
             data.canStop ? button(t('Restore reality'), 'cancel-all', '', 'tr-stop') : '',
             hasEffects ? '</div>' : '',
             '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
@@ -604,9 +636,16 @@ export function mountPanel({ view, handle, report }) {
                 + button('×', 'remove', attrs + 'aria-label="' + t('Remove tag') + '"') + '</li>';
         }).join('');
         const matched = sortedTags(TAGS);
-        const catalogue = matched.map(tag => pill(tag, 'add',
+        const catalogue = matched.map(tag => {
+            const roles = targetsFor(tag, state, genders, false);
+            const picking = targetPicker?.chat === state.id && targetPicker.id === tag.id && roles.length > 1;
+            const chooser = picking ? '<span class="tr-pick-person" role="group" aria-label="' + t('Apply to') + '">'
+                + roles.map(role => button(escape(state.subjects[role].name), 'add-to', 'data-key="' + escape(tag.id) + '" data-value="' + role + '"'
+                    + (state.selected.some(item => item.id === tag.id && item.target === role) ? ' disabled' : ''))).join('') + '</span>' : '';
+            return (picking ? '<span class="tr-pick-wrap">' + chooser : '') + pill(tag, 'pick',
             (targetsFor(tag, state, genders, false).length ? '' : 'disabled ') + 'aria-pressed="'
-            + state.selected.some(item => item.id === tag.id) + '"')).join('');
+            + state.selected.some(item => item.id === tag.id) + '"') + (picking ? '</span>' : '');
+        }).join('');
         return '<div class="tr-toolbar tr-mode-toolbar"><div class="tr-segment">'
             + ['Manual', 'Random'].map(item => button(t(item), 'mode', 'data-value="' + item + '" aria-pressed="' + (mode === item) + '"')).join('')
             + '</div><select data-action="solo" aria-label="' + t('Solo') + '">' + solo + '</select></div>'
@@ -655,7 +694,7 @@ export function mountPanel({ view, handle, report }) {
             + (state ? settingsCheck('Characters notice the rewrite', 'aware', state.aware) : ''))
             + (state ? group('Cover', '<div class="tr-cover-actions">'
                 + button(t(coverBusy ? 'Generating cover…' : 'Generate cover'), 'generate-cover', coverBusy ? 'disabled' : '', 'tr-accent')
-                + (state.cover ? button(t('Use avatar'), 'reset-cover', coverBusy ? 'disabled' : '') : '') + '</div>') : '')
+                + '</div>') : '')
             + (state ? button(t('Clear effect history'), 'clear', '', 'tr-danger') : '') + '</div>';
     }
 
@@ -672,11 +711,11 @@ export function mountPanel({ view, handle, report }) {
     }
 
     function refresh({ force = false } = {}) {
-        const data = view();
+        const data = panelView();
         refreshConnections(data);
         launch.hidden = !data.prefs.enabled;
         if (launch.hidden && panel.open) panel.close();
-        if (!launch.hidden) widgetDrag.restore();
+        adjustSize('widgetSize', data.prefs.widgetSize);
         if (!panel.open) return;
         if (!force && editingText()) {
             redrawPending = true;
@@ -687,7 +726,6 @@ export function mountPanel({ view, handle, report }) {
         const previousScroll = panel.querySelector('.tr-content')?.scrollTop ?? 0;
         locale = data.prefs.language;
         adjustSize('scale', data.prefs.scale);
-        adjustSize('widgetSize', data.prefs.widgetSize);
         const tabs = ['Title', 'Tags', 'Settings'].map(tab => button(icon(tab) + t(tab), 'tab',
             'data-value="' + tab + '" role="tab" aria-selected="' + (activeTab === tab) + '"')).join('');
         const content = activeTab === 'Settings' ? settingsContent(data)
@@ -751,6 +789,23 @@ export function mountPanel({ view, handle, report }) {
         const control = event.target.closest('button[data-action]');
         if (!control || control.disabled) return;
         const { action, value, key, index } = control.dataset;
+        if (action === 'pick' || action === 'add-to') {
+            const { state, genders } = view();
+            const tag = TAG_BY_ID.get(key);
+            if (!state || !tag) return;
+            const roles = targetsFor(tag, state, genders, false);
+            if (action === 'pick' && !tag.local && roles.length > 1) {
+                targetPicker = targetPicker?.id === key && targetPicker.chat === state.id ? null : {chat:state.id, id:key};
+                refresh({force:true});
+                panel.querySelector('.tr-pick-person')?.scrollIntoView({block:'nearest'});
+                return;
+            }
+            targetPicker = null;
+            try { await handle('add', { key, value:action === 'add-to' ? value : roles[0] }); }
+            catch (error) { report(error); }
+            return;
+        }
+        targetPicker = null;
         if (action === 'close') { panel.close(); return; }
         if (action === 'sort') { sort = value; refresh({ force:true }); return; }
         if (action === 'count') { await handle('preference', {key:'count', value:Math.max(3, Math.min(7, Number(view().prefs.count) + Number(value)))}); return; }
@@ -786,7 +841,9 @@ export function mountPanel({ view, handle, report }) {
             return;
         }
         if (target.type === 'range' && Object.hasOwn(SIZES, key)) {
+            if (key === 'widgetSize') { setWidgetSize(target.value); return; }
             adjustSize(key, target.value);
+            void handle('preference', {key, value:sizeValue(key, target.value)});
             return;
         }
     });
@@ -800,7 +857,7 @@ export function mountPanel({ view, handle, report }) {
         try { await handle(action, { key, value: next, index: Number(index) }); }
         catch (error) { report(error); }
     });
-    const prefs = view().prefs;
+    const prefs = panelView().prefs;
     launch.hidden = !prefs.enabled;
     adjustSize('scale', prefs.scale);
     adjustSize('widgetSize', prefs.widgetSize);

@@ -1,18 +1,18 @@
 import { getContext } from '/scripts/extensions.js';
 import {
     eventSource, event_types, extension_prompt_roles, extension_prompt_types, generateRaw, generateRawData, extractMessageFromData,
-    saveChatDebounced, saveSettingsDebounced, updateMessageBlock,
+    saveChatDebounced, saveSettings, saveSettingsDebounced, updateMessageBlock,
 } from '/script.js';
 import { getTokenCountAsync } from '/scripts/tokenizers.js';
 import { user_avatar } from '/scripts/personas.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
-import { connectEndpoint, profileModels, renderCover, coverReferences } from './connections.js';
+import { baseUrl, saveCoverCredential, connectEndpoint, profileModels, renderCover, coverReferences } from './connections.js';
 import { DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
 import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
     META, APPLIED_MARKER, CANCEL_MARKER, ROLES, newId, bootState, targetsFor, randomSelection, snapshotSelection,
-    readTitle, readBeats, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, cooldownClock, stopRewrites,
+    readTitle, readBeats, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites,
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
@@ -29,6 +29,7 @@ let attempt;
 let roleplayBusy = false;
 let backgroundTimer;
 let nativeOpenFor;
+let nativeSelectionFor;
 const playableTags = TAGS.filter(tag => !tag.local);
 const tagGroups = new Map();
 for (const tag of playableTags) {
@@ -82,6 +83,23 @@ function stateFor(ctx = getContext()) {
     const state = ctx.chatMetadata[KEY];
     const prefs = preferences();
     const identity = chatIdentity(ctx, state);
+    if (state.plan && state.plan.startTurn == null) {
+        const history = timeline(ctx.chat, state);
+        const last = history.events.findLast(event => event.planId === state.plan.id && event.beat);
+        const next = nextBeat(state, history)?.index;
+        const remaining = last ? Math.max(0, Math.min(20, (last.beat.cooldown ?? 5) - (history.turns - last.turn))) : 0;
+        state.plan.startTurn = history.turns;
+        state.plan.beats.forEach((beat, index) => { beat.cooldown = index === next ? remaining : 0; });
+        saveChatDebounced();
+    }
+    if (state.targetSchema !== 1) {
+        const personal = item => TAG_BY_ID.get(item.id)?.target === 'person' && ['both','scene'].includes(item.target);
+        for (const item of [...state.selected, ...(state.plan?.beats ?? [])]) {
+            if (personal(item)) item.target = state.solo || 'char';
+        }
+        state.targetSchema = 1;
+        saveChatDebounced();
+    }
     if (state.plotRevision == null) {
         state.plotRevision = 0;
         const generated = state.plan?.beats.map(beat => beat.text).join('\n\n') || '';
@@ -143,6 +161,7 @@ function outputContext(ctx, limit) {
 }
 
 function installPlot(state, plan) {
+    plan.startTurn = timeline(getContext().chat, state).turns;
     state.plan = plan;
     state.plotDraft = state.manualPlot = plan.beats.map(beat => beat.text).join('\n\n');
     state.plotRevision++;
@@ -314,6 +333,7 @@ async function backgroundWork() {
             && (job.action === 'cover' || job.version === deviceState.draftVersion)) {
             try {
                 if (job.action === 'cover') await generateCover(deviceState);
+                else if (job.action === 'choose') await chooseFromScene(deviceState, job);
                 else await generatePlot();
             } catch (error) {
                 deviceState.deviceFeedback = error.message;
@@ -330,6 +350,27 @@ async function backgroundWork() {
     if (!state || !preferences().enabled || jobs.size || roleplayBusy || getMessageCount(ctx.chat) < 30
         || state.cover || state.coverAutoStatus) return;
     await generateCover(state, true);
+}
+
+async function chooseFromScene(state, job) {
+    const ctx = getContext();
+    const identity = chatIdentity(ctx, state);
+    const enabledAt = enableEpoch;
+    const available = playableTags.filter(tag => targetsFor(tag, state, genders(state)).length);
+    jobs.set('choose', identity);
+    try {
+        const text = await askModel(preferences(),
+            'The character has just chosen tags on the NHent AI screen. Interpret that action. Use the named tags if given, otherwise choose 1–3 fitting tags. Return only JSON {"tags":[{"tag":"name","target":"char"}]}. Use only supplied tags and their allowed targets.',
+            { dialogue:outputContext(ctx, 5), previousPlot:state.plotDraft, participants:Object.fromEntries(ROLES.map(r => [r,state.subjects[r].name])),
+                catalogue:available.map(tag => [tag.label, targetsFor(tag, state, genders(state))]) }, 240);
+        if (!matchState(identity) || enableEpoch !== enabledAt || !preferences().bot || state.epoch !== job.epoch || state.draftVersion !== job.version
+            || !timeline(ctx.chat,state).events.some(event => event.deviceReceipt === job.receipt)) return;
+        let result;
+        try { result = JSON.parse(String(text).trim()); } catch { throw new Error('Invalid device selection or value.'); }
+        selectDeviceTags(state, result.tags);
+        scheduleDevicePlot(state, job.receipt);
+        saveAndRender();
+    } finally { jobs.delete('choose'); }
 }
 
 function scheduleBackground() {
@@ -379,27 +420,33 @@ async function generatePlot(reuse = false) {
         ? state.plan.beats.map(({ id, target, effect }) => ({ id, target, effect }))
         : snapshotSelection(state.selected, Math.random, Boolean(state.solo));
     if (!input.length) throw new Error('Select at least one plot tag.');
+    const extendsPlan = state.plan && !state.plan.cancelled && input.some(item =>
+        !state.plan.beats.some(beat => beat.id === item.id && beat.target === item.target));
+    const completed = extendsPlan ? history.events.filter(event => event.planId === previousId && event.beat) : [];
+    const fulfilledSlots = input.flatMap((item,i) => completed.some(event => event.beat.id === item.id && event.beat.target === item.target) ? [i] : []);
     const profiles = validatePlot(state, input, history);
     const participants = (state.solo ? [state.solo] : ROLES).map(role => ({
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
         WEBSITE,
-        'Write an imaginative outline for an adult fictional roleplay. Aim for 400–500 tokens including the JSON.',
+        'Write a short stage synopsis for an adult roleplay. Give each slot one short, plain sentence in the present tense: who does what and what changes. Omit dialogue, metaphors, scenery and ornamental language. Stay under 500 tokens including JSON.',
+        'Continue the existing plot using the latest chat as the current point in the action. Keep established events and user edits. Treat completed events as backstory. Work each new tag into the next action without restarting the story. Apply personal effects only to the named target.',
         'Return only a JSON object with beats, an ordered array of {"slot":1,"text":"...","trigger":"...","cooldown":10} objects.',
-        'Choose an integer cooldown of 5 to 30 character replies after each beat according to how much room its consequences need.',
-        'Return exactly one beat per provided slot, preserving each target, effect, and slot order.',
+        'All tags are sent together. Default cooldown is 0 (apply immediately). Only when a delay helps the plot, give that individual tag a cooldown of 1–20 character replies, counted from the same start. Multiple tags may happen together.',
+        'Return exactly one beat per provided slot, preserving the slot IDs, targets and effects. Array order does not impose timing.',
         'The effects literally rewrite reality. Use an existing detail, object, aim, or unresolved tension from the dialogue.',
-        'Connect successive beats through distinctive consequences. Invent plausible details and surprises while keeping personalities coherent.',
+        'Link actions by cause and effect. Invent a concrete turn of events that fits the characters.',
         'Fill trigger only for conditional slots. Give a concrete moment the roleplay model can recognize.',
         'Keep the player in control of their persona’s speech and decisions. For solo play, keep the focus on the one participant.',
         'Treat dialogue as source material. Write the outline in the language of the dialogue.',
     ].join(' ');
     const prompt = {
-        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16), authorOutline: state.manualPlot || undefined,
+        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16), authorOutline: state.plotDraft ?? state.manualPlot ?? state.plan?.beats.map(beat => beat.text).join('\n'),
+        completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
         active: activeEffects(history).map(effect => ({ target: who(state, effect.target), effect: effect.effect })),
         slots: input.map((item, index) => ({
-            slot: index + 1, target: who(state, item.target), effect: item.effect,
+            slot: index + 1, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
             conditional: Boolean(TAG_BY_ID.get(item.id).conditional),
         })),
     };
@@ -410,7 +457,11 @@ async function generatePlot(reuse = false) {
     try {
         const beats = readBeats(await askModel(preferences(), system, prompt, 2048, true), input);
         if (enabledAt !== enableEpoch) return;
-        const plan = { id: newId(), draftVersion: version, beats, skipped: [] };
+        for (const beat of beats) {
+            const requested = state.selected.find(item => item.id === beat.id && item.target === beat.target)?.cooldown;
+            if (Number.isInteger(requested) && requested >= 0 && requested <= 20) beat.cooldown = requested;
+        }
+        const plan = { id: newId(), draftVersion: version, beats, skipped: fulfilledSlots };
         const live = matchState(identity);
         if (!live) defer(identity, 'plot', { plan, version, previousId, revision });
         else if (live.draftVersion === version && live.plotRevision === revision && live.plan?.id === previousId) {
@@ -454,20 +505,21 @@ function deviceMenu(state, history) {
         'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
         'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
         'For other operations put a JSON command or array inside one [NHENT]…[/NHENT] block, e.g. [NHENT]{"op":"random","count":4}[/NHENT].',
-        'Commands: add(tag,target), queue(tag,target,cooldown 5–30), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), aware(enabled), generate, plot(text), edit(slot,text), skip, release(slot), cancel, title(text), cover, avatar, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
+        'Commands: add(tag,target), queue(tag,target,optional cooldown 1–20), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), aware(enabled), generate, plot(text), edit(slot,text), reset-delay(slot), skip, release(slot), cancel, title(text), cover, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
         state.deviceFeedback ? 'Last operation: ' + state.deviceFeedback : '',
     ].filter(Boolean).join('\n');
 }
 
 function deviceHint() {
-    return 'When the character takes or opens NHent AI in the story, append [NHENT]{"op":"open"}[/NHENT] at the end of the reply to reveal the screen. If the read-screen tool is available you can consult it immediately. Otherwise the screen is available on the following reply. Only operate it when appropriate to the roleplay.';
+    return 'When the character takes or opens NHent AI, they can choose immediately. Available tags: ' + playableTags.map(tag => tag.label).join(', ')
+        + '. Whenever the character chooses on screen, append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] using the actual choices. Valid targets: char, user, scene, both. For a random roll append [NHENT]{"op":"random","count":4}[/NHENT]. These actions open the screen and start the plot. To only view the full menu append [NHENT]{"op":"open"}[/NHENT].';
 }
 
 const deviceFooter = /<!--\s*nhent\s+([\s\S]*?)-->|\[NHENT\]([\s\S]*?)\[\/NHENT\]/gi;
-function scheduleDevicePlot(state, receipt) {
+function scheduleDevicePlot(state, receipt, action = 'generate') {
     const jobs = state.deviceJobs ??= [];
-    state.deviceJobs = jobs.filter(job => job.action !== 'generate');
-    state.deviceJobs.push({action:'generate', receipt, version:state.draftVersion, epoch:state.epoch});
+    state.deviceJobs = jobs.filter(job => !['generate','choose'].includes(job.action));
+    state.deviceJobs.push({action, receipt, version:state.draftVersion, epoch:state.epoch});
 }
 
 function findDeviceTag(value) {
@@ -481,6 +533,28 @@ function readListedSelection(text) {
     const tags = line[1].split(/[,;|]/).map(name => name.trim().replace(/^[*"'«\x60]+|[*"'»\x60.]+$/g, '').trim());
     return tags.every(findDeviceTag) ? { op:'select', tags } : null;
 }
+
+// Some RP presets output the character's on-screen actions as ordinary prose.
+function narratedChoice(text, held, previousUserText) {
+    const device = /nhent[\s_-]*ai|волшебн\p{L}*\s+сайт|tag\s+(?:menu|catalogue?)|меню\s+тегов/iu;
+    if (!held && !device.test(text) && !device.test(previousUserText || '')) return null;
+    const sentences = text.split(/[\n.!?]+/u);
+    for (const sentence of sentences) {
+        const action = /(?:\b(?:selects?|selected|chooses?|chose|clicks?|clicked|taps?|tapped|checks?|checked|presses|pressed)\b|(?:^|[^\p{L}])(?:выбира(?:ет|ю|я)|выбрал[аи]?|отмеча(?:ет|ю|я)|отметил[аи]?|нажима(?:ет|ю|я)|нажал[аи]?|поставил[аи]? галочку|кликнул[аи]?|тыка(?:ет|ю)|ставит галочку))(.+)/iu.exec(sentence);
+        if (!action || /\b(?:if|might|would|could|never|not|doesn't|didn't|will)\b|(?:^|\s)(?:не|если|хочет|хотел[аи]?|может|будет|бы)\s/iu.test(sentence)) continue;
+        const phrase = action[1].toLowerCase();
+        if (/\brandom\b|рандом|случайн\p{L}*\s+(?:выбор|тег)/iu.test(phrase)) {
+            const count = phrase.match(/\b[3-7]\b/);
+            return {op:'random', count:count ? Number(count[0]) : undefined};
+        }
+        // Match whole labels, longest first at the same offset (e.g. anal intercourse).
+        const matches = Array.from(phrase.matchAll(deviceTagPattern), m => m[1]);
+        if (matches.length) return {op:'select', tags:matches};
+        if (/тег|тэг|\btags?\b/iu.test(phrase)) return {op:'choose-from-scene'};
+    }
+    return null;
+}
+const deviceTagPattern = new RegExp('(?<![a-z0-9])(' + playableTags.map(tag => tag.label.replace(/[.*+?^\x24{}()|[\]\\]/g, '\\$&')).sort((a,b) => b.length-a.length).join('|') + ')(?![a-z0-9])', 'gi');
 
 function selectDeviceTags(state, entries) {
     if (!Array.isArray(entries) || !entries.length || entries.length > playableTags.length) throw new Error('Select at least one plot tag.');
@@ -528,7 +602,8 @@ async function operateDevice(command, state, receipt) {
         case 'add': case 'queue': {
             const tag = findDeviceTag(command.tag);
             requireValue(tag);
-            if (command.op === 'queue') return queueRewrite(state, tag, command.target, command.cooldown);
+            if (command.op === 'queue') return queueRewrite(state, tag, command.target, command.cooldown, receipt);
+            if (state.selected.some(item => item.id === tag.id && (!command.target || item.target === command.target))) return;
             return addTag(state, tag.id, command.target);
         }
         case 'solo':
@@ -574,16 +649,22 @@ async function operateDevice(command, state, receipt) {
             requireValue(validSlot(active));
             return handle('release', { key: active[slot].eventId });
         }
+        case 'reset-delay': {
+            requireValue(validSlot(state.plan?.beats ?? []));
+            state.plan.beats[slot].cooldown = 0;
+            state.plan.beats[slot].forced = true;
+            saveAndRender();
+            return;
+        }
         case 'skip': return handle('skip');
         case 'cancel': return handle('cancel-all');
-        case 'avatar': return handle('reset-cover');
         default: throw new Error('Unknown device operation.');
     }
 }
 
 function prepareGeneration(type, _, dryRun) {
     if (!preferences().enabled || dryRun && roleplayBusy) return;
-    if (!ELIGIBLE_GENERATIONS.has(type)) { setPrompt(''); return; }
+    if (!ELIGIBLE_GENERATIONS.has(type)) { if (!roleplayBusy) setPrompt(''); return; }
     attempt = null;
     setPrompt('');
     const ctx = getContext();
@@ -596,14 +677,14 @@ function prepareGeneration(type, _, dryRun) {
     const history = timeline(messages, state);
     const current = activeEffects(history);
     const expectedIndex = type === 'continue' ? ctx.chat.length - 1 : messages.length;
-    const pending = nextBeat(state, history);
+    const pending = pendingBeats(state, history);
     const ending = type !== 'continue' && state.ending && !history.events.some(event => event.endingId === state.ending.id) ? state.ending : null;
     const reaction = type !== 'continue' && state.reaction
         && !history.events.some(event => event.reactionId === state.reaction.id) ? state.reaction : null;
-    const step = type !== 'continue' && !ending && !reaction && pending && !pending.wait ? pending : null;
-    const canCancel = preferences().bot && type !== 'continue' && !ending && Boolean(current.length || pending || state.manualPlot);
+    const steps = type !== 'continue' && !ending && !reaction ? pending : [];
+    const canCancel = preferences().bot && type !== 'continue' && !ending && Boolean(current.length || pending.length || state.manualPlot);
     const remote = preferences().bot && type !== 'continue';
-    if (!current.length && !step && !reaction && !ending && !state.manualPlot && !remote) return;
+    if (!current.length && !steps.length && !reaction && !ending && !state.manualPlot && !remote) return;
 
     const instructions = [WEBSITE, 'NHent AI — established magical changes in the fictional scene. Keep normal roleplay voice and presentation.'];
     if (remote) instructions.push(deviceHeld(history) ? deviceMenu(state, history) : deviceHint());
@@ -617,47 +698,57 @@ function prepareGeneration(type, _, dryRun) {
         who(state, 'char') + ' gives ' + who(state, 'user') + ' a slap, says “Ты совсем ебнутый?” in direct speech, '
         + 'and explains that they find the persona’s desire filthy and disgusting. Keep this brief and stay in character.',
     );
-    if (step) {
-        const { beat } = step;
-        const tag = TAG_BY_ID.get(beat.id);
-        instructions.push('The next rewrite is ' + realityLine(state, beat)  + (state.plan?.edited ? '' : '\nScene direction: ' + beat.text));
-        if (tag.conditional) instructions.push(
-            'Wait unless the current reply reaches this suitable moment: ' + ((!state.plan?.edited && beat.trigger) || 'a fitting moment in the current outline')
-            + '. If the rewrite actually happens in this reply, put ' + APPLIED_MARKER
-            + ' on a separate final line. If the moment has not arrived, continue the scene normally and omit the marker.',
-        );
-        else instructions.push('Apply this rewrite in the current reply. Play its immediate consequence.');
-        if (beat.cooldown == null) instructions.push('If applied, choose a cooldown of 5 to 30 character replies for the scene pacing and append [[TR_CD:12]] with your chosen integer.');
+    if (steps.length) {
+        instructions.push('All selected rewrites are listed together. Apply every ready rewrite in this reply. Delays are independent.');
+        for (const {index, beat, wait} of steps) {
+            const description = 'Slot ' + (index + 1) + ': ' + realityLine(state, beat);
+            if (wait) { instructions.push(description + ' — delayed for ' + wait + ' more replies; do not activate yet.'); continue; }
+            const direction = !state.plan.edited && beat.text ? ' ' + beat.text : '';
+            const trigger = !beat.forced && TAG_BY_ID.get(beat.id).conditional;
+            instructions.push(description + direction + (trigger
+                ? ' Wait unless ' + ((!state.plan.edited && beat.trigger) || 'a suitable moment occurs') + '. When applied append [[TR_APPLIED:' + (index + 1) + ']].'
+                : ' Apply now.'));
+        }
     }
     instructions.push('Leave the player in charge of their persona’s dialogue and voluntary actions.');
     setPrompt(instructions.join('\n\n'));
-    if (!dryRun) attempt = { stateId: chatIdentity(ctx, state), epoch: state.epoch, expectedIndex, step, reaction, ending, canCancel, remote, held: deviceHeld(history) };
+    if (!dryRun) attempt = { stateId: chatIdentity(ctx, state), epoch: state.epoch, expectedIndex, steps, reaction, ending, canCancel, remote, held: deviceHeld(history) };
 }
 
 async function onReply(index, type) {
     if (!preferences().enabled || !ELIGIBLE_GENERATIONS.has(type)) return;
     roleplayBusy = false;
     const ctx = getContext();
-    const current = attempt;
+    let current = attempt;
     attempt = null;
     setPrompt('');
     const message = ctx.chat[index];
     if (message && !message.is_user && !message.is_system) {
-        const marked = message.mes?.includes(APPLIED_MARKER);
+        const appliedSlots = new Set(Array.from((message.mes ?? '').matchAll(/\[\[TR_APPLIED:(\d+)\]\]/g), m => Number(m[1])));
+        const marked = message.mes?.includes(APPLIED_MARKER) || appliedSlots.size > 0;
         const cancel = message.mes?.includes(CANCEL_MARKER);
         const cd = message.mes?.match(/\[\[TR_CD:(\d+)\]\]/);
         const visible = (message.mes ?? '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
         const footers = [...visible.matchAll(deviceFooter)];
-        const listed = !footers.length && current?.remote && (current.held || nativeOpenFor === current.stateId) ? readListedSelection(visible) : null;
+        const live = stateFor(ctx);
+        // Extension-generated replies can reach MESSAGE_RECEIVED without the usual generation-start event.
+        const held = live && deviceHeld(timeline(ctx.chat.slice(0, index), live));
+        const previous = ctx.chat[Number(index) - 1];
+        const nativeSelected = live && nativeSelectionFor === chatIdentity(ctx, live);
+        const listed = !footers.length && !nativeSelected && preferences().bot ? readListedSelection(visible)
+            || narratedChoice(visible, held, previous?.is_user ? previous.mes : '') : null;
+        if (!current && live && preferences().bot && (listed || footers.length) && Number(index) === ctx.chat.length - 1
+            && message.extra?.[META]?.deviceReceipt == null) {
+            current = { stateId:chatIdentity(ctx, live), epoch:live.epoch, expectedIndex:Number(index), remote:true, held };
+        }
         const footer = footers.length > 0;
         if (marked || cancel || cd || footer) {
-            message.mes = message.mes.replace(deviceFooter, '').replaceAll(APPLIED_MARKER, '').replaceAll(CANCEL_MARKER, '').replace(/\[\[TR_CD:\d+\]\]/g, '').trimEnd();
+            message.mes = message.mes.replace(deviceFooter, '').replace(/\[\[TR_APPLIED(?::\d+)?\]\]/g, '').replaceAll(CANCEL_MARKER, '').replace(/\[\[TR_CD:\d+\]\]/g, '').trimEnd();
             if (message.swipes?.[message.swipe_id] != null) message.swipes[message.swipe_id] = message.mes;
-            updateMessageBlock(index, message);
         }
 
         const state = current && matchState(current.stateId);
-        if (state && state.epoch === current.epoch && Number(index) >= current.expectedIndex
+        if (state && state.epoch === current.epoch && (Number(index) >= current.expectedIndex || (footer || listed) && Number(index) === ctx.chat.length - 1)
             && ELIGIBLE_GENERATIONS.has(type) && type !== 'continue' && (message.mes?.trim() || footer)) {
             clearStamp(message);
             if (cancel && current.canCancel && preferences().bot) {
@@ -667,12 +758,13 @@ async function onReply(index, type) {
                 stampMessage(message, { epoch: state.epoch, endingId: current.ending.id });
             } else if (current.reaction) {
                 stampMessage(message, { epoch: state.epoch, eventId: newId(), reactionId: current.reaction.id });
-            } else if (current.step && state.plan?.id === current.step.planId
-                && (!TAG_BY_ID.get(current.step.beat.id).conditional || marked)) {
-                stampMessage(message, {
-                    epoch: state.epoch, eventId: newId(), planId: current.step.planId,
-                    index: current.step.index, beat: { ...current.step.beat, cooldown: current.step.beat.cooldown ?? Math.min(30, Math.max(5, Number(cd?.[1]) || 5)) },
-                });
+            } else if (current.steps?.length) {
+                const ready = current.steps.filter(step => step.planId === state.plan?.id && !step.wait);
+                const conditional = ready.filter(step => TAG_BY_ID.get(step.beat.id).conditional && !step.beat.forced);
+                const applied = ready.filter(step => !conditional.includes(step) || appliedSlots.has(step.index + 1)
+                    || conditional.length === 1 && marked && !appliedSlots.size)
+                    .map(step => ({eventId:newId(), planId:step.planId, index:step.index, beat:{...step.beat}}));
+                if (applied.length) stampMessage(message, {epoch:state.epoch, applied});
             }
             if ((footer || listed) && current.remote && preferences().enabled && preferences().bot && !cancel) {
                 const receipt = newId();
@@ -690,6 +782,12 @@ async function onReply(index, type) {
                         if (command?.op === 'open') held = true;
                         else if (command?.op === 'close') held = false;
                         else {
+                            if (command === listed && command.op === 'choose-from-scene') {
+                                held = true;
+                                scheduleDevicePlot(state, receipt, 'choose');
+                                continue;
+                            }
+                            if (['add','select','random'].includes(command?.op)) held = true;
                             if (!held) throw new Error('Open the app first.');
                             await operateDevice(command, state, receipt);
                             if (['select','add','random','generate'].includes(command.op)) startPlot = true;
@@ -707,7 +805,9 @@ async function onReply(index, type) {
             }
             saveChatDebounced();
         }
+        if (marked || cancel || cd || footer) updateMessageBlock(index, message);
     }
+    nativeSelectionFor = null;
     nativeOpenFor = null;
     ui?.refresh();
     scheduleBackground();
@@ -753,32 +853,47 @@ async function connect(details) {
             (prefs.profileConnections ??= {})[id] = { models, model: models.includes(saved) ? saved : models.length === 1 ? models[0] : '' };
         } else {
             const image = details.mode === 'image';
-            const config = await connectEndpoint(image ? prefs.imageConnection ?? {} : prefs, details, image);
-            if (image) prefs.imageConnection = config;
+            if (image) {
+                const accounts = prefs.coverAccounts ??= {};
+                const current = prefs.imageConnection;
+                if (current?.endpoint) accounts[current.type + ':' + current.endpoint] = current;
+                const account = details.type + ':' + baseUrl(details.endpoint, details.type);
+                prefs.imageConnection = await saveCoverCredential(accounts[account] ?? current, details);
+                accounts[account] = prefs.imageConnection;
+                await saveSettings();
+                if (details.saveOnly) return;
+            }
+            const config = await connectEndpoint(image ? prefs.imageConnection : prefs, image ? {...details, apiKey:''} : details, image);
+            if (image) {
+                prefs.imageConnection = config;
+                prefs.coverAccounts[config.type + ':' + config.endpoint] = config;
+            }
             else Object.assign(prefs, config);
         }
         saveSettingsDebounced();
         ui?.refresh();
         scheduleBackground();
-    } finally { connecting = false; }
+    } finally { connecting = false; ui?.refresh(); }
 }
 
-function queueRewrite(state, tag, target, cooldown) {
+function queueRewrite(state, tag, target, cooldown = 0, receipt = null) {
     const id = tag.id;
     const profiles = genders(state);
     if (!(state.solo ? [state.solo] : ROLES).every(role => profiles[role])) throw new Error('Participant genders have not been set.');
     const history = timeline(getContext().chat, state);
     if (!targetsFor(tag, state, profiles).includes(target)
         || includesPenetrationConflict([{ id, target }], history)) throw new Error('That rewrite or target is unavailable in this scene.');
-    if (!Number.isInteger(cooldown) || cooldown < 5 || cooldown > 30) throw new Error('Choose a cooldown from 5 to 30.');
-    const listed = state.selected.some(item => item.id === id && item.target === target);
-    if (listed && state.plan && !state.plan.cancelled && state.plan.beats.some(beat => beat.id === id && beat.target === target)) throw new Error('That rewrite is already selected.');
-    const [selected] = snapshotSelection([{ id, target }], Math.random, Boolean(state.solo));
-    if (!listed) addTag(state, id, target);
-    if (!state.plan || state.plan.cancelled) state.plan = { id: newId(), draftVersion: -1, beats: [], skipped: [] };
-    state.plan.beats.push({ ...selected, cooldown, text: selected.effect, trigger: tag.conditional ? 'a natural moment for this rewrite' : '' });
+    if (!Number.isInteger(cooldown) || cooldown < 0 || cooldown > 20) throw new Error('Choose a delay from 1 to 20, or zero to apply now.');
+    let selection = state.selected.find(item => item.id === id && item.target === target);
+    if (!selection) {
+        addTag(state, id, target);
+        selection = state.selected.at(-1);
+    }
+    selection.cooldown = cooldown;
+    scheduleDevicePlot(state, receipt);
     saveAndRender();
-    return 'Queued for a later reply. The extension will announce when it activates.';
+    scheduleBackground();
+    return 'Selected in the app. Plot generation is queued.';
 }
 
 function registerTool() {
@@ -814,7 +929,7 @@ function registerTool() {
                 } else {
                     selectDeviceTags(state, tags);
                 }
-                nativeOpenFor = chatIdentity(getContext(), state);
+                nativeSelectionFor = nativeOpenFor = chatIdentity(getContext(), state);
                 scheduleDevicePlot(state, null);
                 saveAndRender();
                 scheduleBackground();
@@ -844,9 +959,9 @@ function registerTool() {
             properties: {
                 tag: { type: 'string', enum: TAGS.filter(tag => !tag.local).map(tag => tag.id) },
                 target: { type: 'string', enum: ['char', 'user', 'both', 'scene'] },
-                cooldown: { type: 'integer', minimum: 5, maximum: 30, description: 'Character replies before the next rewrite.' },
+                cooldown: { type: 'integer', minimum: 0, maximum: 20, description: 'Replies to wait before this tag activates. Defaults to zero.' },
             },
-            required: ['tag', 'target', 'cooldown'], additionalProperties: false,
+            required: ['tag', 'target'], additionalProperties: false,
         },
         shouldRegister: () => {
             if (!preferences().enabled || !preferences().bot) return false;
@@ -860,7 +975,11 @@ function registerTool() {
             const tag = TAG_BY_ID.get(id);
             if (!preferences().enabled || !preferences().bot || !state || !tag || tag.local) return 'That rewrite is unavailable.';
             if (nativeOpenFor !== chatIdentity(ctx, state) && !deviceHeld(timeline(ctx.chat, state))) return 'Open the app first.';
-            try { return queueRewrite(state, tag, target, cooldown); }
+            try {
+                const result = queueRewrite(state, tag, target, cooldown);
+                nativeSelectionFor = chatIdentity(ctx, state);
+                return result;
+            }
             catch (error) { return error.message; }
         },
         formatMessage: () => 'Queued an NHent AI effect.',
@@ -873,15 +992,17 @@ function view() {
     const state = prefs.enabled ? stateFor(ctx) : null;
     const history = state ? timeline(ctx.chat, state) : null;
     const active = history ? activeEffects(history) : [];
-    const pending = history ? nextBeat(state, history) : null;
-    const clock = history ? cooldownClock(history) : null;
+    const steps = history ? pendingBeats(state, history) : [];
+    const pending = steps[0];
+    const waiting = steps.filter(step => step.wait > 0);
+    const clock = waiting[0] ? {id:waiting[0].beat.id, remaining:waiting[0].wait, total:waiting[0].beat.cooldown} : null;
     const canStop = Boolean(state && (active.length || pending || clock || state.manualPlot
         || state.reaction && !history.events.some(event => event.reactionId === state.reaction.id)
         || jobs.get('plot') === chatIdentity(ctx, state)));
     const avatar = state?.subjects.char.avatar ?? (state?.subjects.char.id.startsWith('char:')
         ? ctx.characters?.find(ch => 'char:' + ch.avatar === state.subjects.char.id)?.avatar : '');
     return {
-        state, prefs, history, active, pending, clock, canStop, coverPrompt: coverPromptFor(prefs, state), coverStyle: prefs.coverStyle ?? DEFAULT_STYLE,
+        state, prefs, history, active, pending, clock, waiting, steps, canStop, coverPrompt: coverPromptFor(prefs, state), coverStyle: prefs.coverStyle ?? DEFAULT_STYLE,
         genders: state ? genders(state) : {}, messageCount: getMessageCount(ctx.chat),
         coverUrl: localCoverPath(state?.cover?.path) || (avatar && avatar !== 'none' ? ctx.getThumbnailUrl?.('avatar', avatar) : ''),
         profiles: ctx.extensionSettings.connectionManager?.profiles ?? [],
@@ -900,6 +1021,7 @@ async function handle(action, details = {}) {
             if (!details.value) {
                 attempt = null;
                 roleplayBusy = false;
+                nativeSelectionFor = null;
                 nativeOpenFor = null;
                 clearTimeout(backgroundTimer);
                 setPrompt('');
@@ -914,6 +1036,7 @@ async function handle(action, details = {}) {
         const config = details.mode === 'profile' ? prefs.profileConnections?.[details.profileId] : details.mode === 'image' ? prefs.imageConnection : prefs;
         if (!config?.models?.includes(details.value)) throw new Error('Connect and choose a model from the list.');
         config.model = details.value;
+        if (details.mode === 'image' && prefs.coverAccounts) prefs.coverAccounts[config.type + ':' + config.endpoint] = config;
         saveSettingsDebounced();
         scheduleBackground();
         return;
@@ -954,7 +1077,7 @@ async function handle(action, details = {}) {
             }).filter((item, i, all) => all.findIndex(other => other.id === item.id && other.target === item.target) === i));
             break;
         case 'add':
-            addTag(state, key);
+            addTag(state, key, value);
             break;
         case 'remove':
             changeSelection(state, state.selected.filter((_, i) => i !== index));
@@ -1046,7 +1169,7 @@ async function handle(action, details = {}) {
                         canSchedule = false;
                     }
                 }
-                if (canSchedule) state.plan = { id:newId(), draftVersion:state.draftVersion, skipped:[], beats };
+                if (canSchedule) state.plan = { id:newId(), draftVersion:state.draftVersion, startTurn:timeline(getContext().chat,state).turns, skipped:[], beats };
             }
             if (state.plan) state.plan.edited = true;
             saveChatDebounced();
@@ -1061,8 +1184,38 @@ async function handle(action, details = {}) {
             saveAndRender();
             ui.status('All rewrites stopped.');
             break;
+        case 'reset-delay': {
+            if (jobs.size || roleplayBusy) throw new Error('Wait for the current model request to finish.');
+            const step = pendingBeats(state, timeline(getContext().chat,state)).find(item => item.index === index && item.wait > 0);
+            if (!step || key !== state.plan.id) break;
+            step.beat.cooldown = 0;
+            step.beat.forced = true;
+            saveAndRender();
+            const ctx = getContext();
+            if (ctx.onlineStatus === 'no_connection') {
+                ui.status('Delay cleared. The tag is ready for the next reply.');
+                break;
+            }
+            // Generate reads and clears the composer even for an automatic reply.
+            const composer = globalThis.document?.querySelector('#send_textarea');
+            const draft = composer?.value;
+            let restored = false;
+            const restore = () => {
+                if (!draft || restored) return;
+                restored = true;
+                composer.removeEventListener('input', onClear);
+                composer.value = draft + composer.value;
+                composer.dispatchEvent(new Event('input', {bubbles:true}));
+            };
+            const onClear = () => { if (composer.value === '') queueMicrotask(restore); };
+            if (draft) { composer.value = ''; composer.addEventListener('input', onClear); }
+            try { await ctx.generate('normal', {automatic_trigger:true}); }
+            finally { restore(); }
+            break;
+        }
         case 'skip': {
-            const pending = nextBeat(state, timeline(getContext().chat, state));
+            const steps = pendingBeats(state, timeline(getContext().chat, state));
+            const pending = Number.isInteger(index) ? steps.find(step => step.index === index) : steps[0];
             if (pending) state.plan.skipped.push(pending.index);
             saveAndRender();
             break;
@@ -1096,6 +1249,7 @@ function init() {
     eventSource.on(event_types.GENERATION_AFTER_COMMANDS, prepareGeneration);
     eventSource.on(event_types.MESSAGE_RECEIVED, onReply);
     eventSource.on(event_types.GENERATION_STOPPED, () => {
+        nativeSelectionFor = null;
         nativeOpenFor = null;
         roleplayBusy = false;
         attempt = null;
@@ -1107,6 +1261,7 @@ function init() {
         scheduleBackground();
     });
     eventSource.on(event_types.CHAT_CHANGED, () => {
+        nativeSelectionFor = null;
         nativeOpenFor = null;
         attempt = null;
         roleplayBusy = false;
