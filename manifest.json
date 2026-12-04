@@ -1,0 +1,12 @@
+{
+  "display_name": "TagRewrite",
+  "loading_order": 105,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Yumi4ka",
+  "version": "0.1.0",
+  "homePage": "https://github.com/Yumi4ka/SillyTavern-TagRewrite",
+  "auto_update": false
+}
