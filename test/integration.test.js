@@ -361,6 +361,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().coverStyle, DEFAULT_STYLE);
         await assert.rejects(() => handle('generate-cover'), /Connect the cover API/);
         const prefs = view().prefs;
+        const draftedPrompt = 'Reference 1 stands at the arcade entrance, drawn in blue ink with crisp shadows.';
+        const sceneLine = 'Rin waits for the last tram outside the arcade.';
         const calls = [];
         const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
         globalThis.fetch = async (url, opts) => {
@@ -377,8 +379,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.deepEqual(body.getAll('image[]').map(b => b.name), ['rin.png', 'ari.png']);
                 assert.deepEqual(await Promise.all(body.getAll('image[]').map(b => b.text())), ['/characters/rin.png','/User%20Avatars/ari.png']);
                 assert.equal(body.get('size'), '1536x1024');
-                assert.match(body.get('prompt'), /Ink style/);
-                assert.ok(body.get('prompt').includes(COVER_SCENE_GUIDANCE));
+                assert.equal(body.get('prompt'), draftedPrompt);
                 return json({data:[{b64_json:'AAAA'}]});
             }
             if (url === 'https://gemini.example/v1beta/models') {
@@ -388,8 +389,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             if (url.endsWith('img:generateContent')) {
                 assert.equal(body.generationConfig.imageConfig.imageSize, '4K');
                 assert.equal(body.generationConfig.imageConfig.aspectRatio, '3:2');
-                assert.match(body.contents[0].parts[0].text, /Ink style/);
-                assert.ok(body.contents[0].parts[0].text.includes(COVER_SCENE_GUIDANCE));
+                assert.equal(body.contents[0].parts[0].text, draftedPrompt);
                 assert.equal(body.contents[0].parts.length, 2);
                 assert.equal(Buffer.from(body.contents[0].parts[1].inlineData.data,'base64').toString(), '/characters/rin.png');
                 return json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]});
@@ -414,7 +414,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await assert.rejects(() => handle('choose-model', {mode:'custom',value:'unknown'}));
         assert.equal(calls.find(([url]) => url.endsWith('rotate'))[1].id, 'original');
         const profile = { id:'p', model:'model-A', 'secret-id':'profile-secret', 'api-url':'https://profile.example/v1' };
-        const screen = () => `Some text. [ILST: <img data-iig-instruction='{"style":"ink","prompt":"A quiet arcade, lit by the last sun.","aspect_ratio":"3:2","image_size":"4K"}' src="[IMG:GEN]"> | Arcade] Later.`;
+        const screen = () => `[ILST: <img data-iig-instruction='{"style":"ink","prompt":"${draftedPrompt}","aspect_ratio":"3:2","image_size":"4K"}' src="[IMG:GEN]"> | Arcade]`;
+        let draftReady = false;
         ctx.ConnectionManagerRequestService = {
             getProfile: () => profile, validateProfile: () => ({selected:'openai',source:'custom'}),
             sendRequest: async (id, messages, tokens, options, override) => {
@@ -423,7 +424,11 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.match(messages[0].content, /Wide shot/);
                 assert.ok(messages[0].content.includes(COVER_SCENE_GUIDANCE));
                 assert.doesNotMatch(messages[0].content, /getvar/);
-                return {content:screen()};
+                const brief = JSON.parse(messages[1].content);
+                assert.equal(brief.style, 'Ink style');
+                assert.equal(brief.scene.at(-1).text, ctx.chatId === 'auto' ? 'Dusk.' : sceneLine);
+                assert.ok(brief.references.every((ref, i) => ref.number === i + 1 && brief.participants.includes(ref.name)));
+                return {content:draftReady ? '<think>Preparation</think>' + screen() : 'No cover prompt.'};
             },
         };
         await handle('preference', { key:'connection', value:'profile' });
@@ -445,7 +450,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.notEqual(prefs.imageConnection.deviceKeyId,prefs.coverPresets.find(p => p.id === studioId).config.deviceKeyId);
         await handle('cover-preset',{value:studioId});
         assert.equal(prefs.imageConnection.model,'');
+        ctx.chat.push({mes:sceneLine, name:'Rin'});
+        const callsBeforeDraft = calls.length;
+        await assert.rejects(() => handle('generate-cover'), /Expected one illustration block/);
+        assert.equal(calls.length, callsBeforeDraft);
+        draftReady = true;
         await handle('generate-cover');
+        assert.equal(view().state.cover.prompt, draftedPrompt);
         assert.equal(prefs.imageConnection.model,'img');
         assert.ok(!JSON.stringify(prefs).includes('backup-secret'));
         assert.equal(view().coverUrl, '/user/images/test-cover.png');
@@ -464,8 +475,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(args.model,'model-A'); assert.equal(extract,false);
             assert.equal(args.custom_url,'https://image.example/v1');
             assert.equal(args.secret_id,'new-secret');
-            assert.match(args.messages[0].content[0].text,/Ink style/);
-            assert.ok(args.messages[0].content[0].text.includes(COVER_SCENE_GUIDANCE));
+            assert.equal(args.messages[0].content[0].text, draftedPrompt);
             assert.deepEqual(args.messages[0].content.slice(1).map(part => Buffer.from(part.image_url.url.split(',')[1],'base64').toString()), ['/characters/rin.png','/User%20Avatars/ari.png']);
             started(); return new Promise(resolve => { finishImage = resolve; });
         };

@@ -4,7 +4,6 @@ import { ChatCompletionService } from '/scripts/custom-request.js';
 import { readSecretState, SECRET_KEYS } from '/scripts/secrets.js';
 import { localforage } from '/lib.js';
 import { convertImageFile, getBase64Async } from '/scripts/utils.js';
-import { COVER_SCENE_GUIDANCE } from './illustration.js';
 
 async function post(route, body) {
     const res = await fetch('/api/' + route, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
@@ -138,10 +137,8 @@ export async function coverReferences(state) {
     return refs.filter(Boolean);
 }
 
-export async function renderCover(config, spec, style, refs = []) {
-    const legend = refs.map((r, i) => 'Reference ' + (i + 1) + ': ' + r.name).join('. ');
-    const prompt = [COVER_SCENE_GUIDANCE, style, spec.prompt, legend && legend + '. Preserve their appearance if depicted.'];
-    const description = prompt.filter(Boolean).join('\n\n');
+export async function renderCover(config, spec, refs = []) {
+    const description = spec.prompt;
     if (config.type === 'gemini') {
         const result = await direct(config.endpoint + '/models/' + encodeURIComponent(config.model) + ':generateContent', await deviceKey(config), 'gemini',
             { contents: [{ parts: [{ text: description }, ...refs.map(r => ({ inlineData: { mimeType:r.blob.type, data:r.dataUrl.split(',')[1] } }))] }], generationConfig: { responseModalities: ['TEXT','IMAGE'],

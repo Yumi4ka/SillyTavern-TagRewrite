@@ -6,7 +6,7 @@ Each message may contain ONLY ONE visual block. How to build the block:
 Block format: [ILST: <img data-iig-instruction='{"style":"[STYLE]","prompt":"[DESC]","aspect_ratio":"[ratio]","image_size":"[2K]"}' src="[IMG:GEN]"> | short description of the illustration]
 
 1. [STYLE] - {{getvar::styl}}. Avoid any nude private parts imagery.
-2. [DESC]: A detailed prompt of 100+ english words describing the image.
+2. [DESC]: The finished image-generation prompt. Write 100+ English words describing the chosen frame and its requested visual style. This field goes directly to the image generator.
 3. [ratio]: pick from available options: 1:1, 2:3, 3:2, 3:4, 16:9, 21:9.
 4. [SIZE]: Image resolution - "2K" (default), "4K" for higher quality.
 
@@ -18,10 +18,12 @@ To make the picture turn out well, write DESC in the following order:
 5. Lighting and atmosphere. Set the mood of the picture using light: for example, golden hour, dramatic backlighting, soft diffused light, contrasting shadows, etc. This is one of the most powerful ways to influence your mood, and it’s often overlooked.`;
 
 export function illustration(text) {
+    if (/<(?:think|thinking|reasoning|analysis)\b/i.test(text)) throw new Error('Expected one illustration block from the text model.');
     const blocks = [...String(text).matchAll(/data-iig-instruction\s*=\s*(['"])([\s\S]*?)\1(?=\s+(?:src|[\w-]+\s*=)|\s*\/?>)/gi)];
     if (blocks.length !== 1) throw new Error('Expected one illustration block from the text model.');
     const data = JSON.parse(blocks[0][2].replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&'));
-    if (typeof data.prompt !== 'string' || !data.prompt.trim()) throw new Error('The illustration description is empty.');
+    if (typeof data?.prompt !== 'string' || !data.prompt.trim()) throw new Error('The illustration description is empty.');
+    if (/\[(?:DESC|STYLE)\]/i.test(data.prompt)) throw new Error('Expected one illustration block from the text model.');
     return { prompt: data.prompt.trim(), ratio: ['1:1','2:3','3:2','3:4','16:9','21:9'].includes(data.aspect_ratio) ? data.aspect_ratio : '2:3',
         size: data.image_size === '4K' ? '4K' : '2K' };
 }

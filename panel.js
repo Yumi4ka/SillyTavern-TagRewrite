@@ -53,7 +53,7 @@ const RU = {
     'Interface': 'Интерфейс', 'Story': 'Сюжет', 'Connections': 'Подключения',
     'Title': 'Карточка', 'Tags': 'Теги', 'Settings': 'Настройки', 'Close': 'Закрыть',
     'New Chat': 'Новый чат', 'Open a chat to start.': 'Открой чат, чтобы начать.',
-    'Cover': 'Обложка', 'Generate cover': 'Создать обложку', 'Generating cover…': 'Создаю обложку…',
+    'Cover': 'Обложка', 'Generate cover': 'Создать обложку', 'Preparing cover prompt…': 'Сюжетная модель готовит промпт…', 'Generating cover…': 'Создаю обложку…',
     'Cover prompt': 'Описание обложки', 'Use the current scene': 'По текущей сцене',
     'Use avatar': 'Вернуть аватар', 'Cover ready.': 'Обложка готова.',
     'Cover generator': 'Генератор обложки', 'Tavern Image Generation': 'Генератор SillyTavern',

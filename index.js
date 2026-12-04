@@ -358,17 +358,22 @@ async function generateCover(state, automatic = false, origin) {
             saveTracked();
         }
         ui?.refresh();
-        const config = await ensureModel(prefs,true);
+        ui?.status('Preparing cover prompt…');
         const system = entered.replaceAll('{{getvar::styl}}', () => style)
             + '\n' + COVER_SCENE_GUIDANCE
-            + '\nReturn a short passage with exactly one ILST img block. Use a single-quoted data-iig-instruction attribute containing valid JSON with style, prompt, aspect_ratio and image_size. This is a private cover draft for the current chat.';
-        const response = await askModel(prefs, system, { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
-            scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text }, 900);
-        if (expired()) return;
-        const spec = illustration(response);
+            + '\nYou are writing the final prompt for a separate image generator. Read the recent scene and cover instructions, choose one suitable frame, and compose a self-contained English image prompt. Incorporate the requested style into the prompt itself. When depicting a participant, identify their supplied avatar by its reference number. The image generator will receive only your prompt and the available reference images. Return one ILST img block with a single-quoted data-iig-instruction attribute containing JSON with prompt, aspect_ratio and image_size.';
+        const brief = { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
+            style, scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text };
         const refs = await coverReferences(state);
         if (expired()) return;
-        const image = await renderCover(config, spec, style, refs);
+        brief.references = refs.map((ref, index) => ({ number: index + 1, name: ref.name }));
+        const response = await askModel(prefs, system, brief, 900);
+        if (expired()) return;
+        const spec = illustration(finalText(response));
+        if (matchState(identity)) ui?.status('Generating cover…');
+        const config = await ensureModel(prefs, true);
+        if (expired()) return;
+        const image = await renderCover(config, spec, refs);
         if (expired()) return;
         const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
         if (!match) throw new Error('The image API must return an inline PNG, JPEG or WebP.');
