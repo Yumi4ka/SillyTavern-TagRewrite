@@ -99,7 +99,9 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 2048);
         assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, 'Start with the letter.');
-        assert.match(requests[0].systemPrompt, /listing description for an adult video/);
+        assert.match(requests[0].systemPrompt, /video listing/);
+        assert.match(requests[0].systemPrompt, /gradual progression across replies/);
+        assert.doesNotMatch(requests[0].systemPrompt, /pornographic|nhentai|adult video/i);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
         assert.equal(firstPlot, 'The light catches the new frames. Rin takes the case back to its owner to collect the reward.');
@@ -270,14 +272,20 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         prepare(); await reply('The changes fade.');
 
         const deviceReply = actions => reply('Rin taps the screen.\n<!--nhent ' + JSON.stringify(actions) + '-->');
+        await handle('filter', {key:'tags', value:'slap-reaction'});
+        await handle('filter', {key:'tags', value:'rape'});
         prepare();
-        assert.doesNotMatch(ctx.injection, /Tag names by/);
+        assert.match(ctx.injection, /NHent AI is a website that changes reality/);
+        assert.match(ctx.injection, /unfold gradually across replies/);
+        assert.doesNotMatch(ctx.injection, /Tag names by|Available tags:|pornographic|nhentai|slap-reaction|\brape\b/i);
         await deviceReply([{ op: 'open' }]);
         assert.equal(ctx.chat.at(-1).mes, 'Rin taps the screen.');
         prepare();
         const { TAGS } = await import('../catalog.js');
         for (const tag of TAGS.filter(tag => !tag.local)) assert.ok(ctx.injection.includes(tag.label));
-        assert.doesNotMatch(ctx.injection, /\brape\b|An adult target magically appears/i);
+        assert.doesNotMatch(ctx.injection, /\brape\b|slap-reaction|pornographic|nhentai|An adult target magically appears/i);
+        assert.equal(await ctx.tools.tagrewrite_select_and_generate.action({tags:['rape']}), 'Unknown tag.');
+        assert.equal(await ctx.tools.tagrewrite_queue_tag.action({tag:'slap-reaction',target:'char'}), 'That rewrite is unavailable.');
         await handle('filter', { key: 'types', value: 'Body' });
         await handle('filter', { key: 'subtypes', value: 'Clothing/Uniforms' });
         await handle('filter', { key: 'tags', value: 'glasses' });

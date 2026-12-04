@@ -18,7 +18,7 @@ import {
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
-const WEBSITE = 'NHent AI is a magical website that someone stumbled upon by chance. It looks like nhentai: a dark gallery with pink accents, a cover and clickable tags. It creates pornographic stories about fictional adults, and its tags rewrite the reality of the scene.';
+const WEBSITE = 'NHent AI is a website that changes reality.';
 const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
@@ -551,13 +551,14 @@ async function generatePlot(reuse = false, origin) {
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
-        'Write the listing description for an adult video featuring fictional adults. The reader wants to know what happens. Write one short paragraph in English, usually 2–4 sentences in the present tense. Start directly with the people and the situation.',
+        'Write a concise video listing featuring fictional adults. Let the selected tags set the tone. Write one short paragraph in English, usually 2–4 sentences in the present tense. Start directly with the people and the situation.',
         'Build a distinctive premise that only works with these tags and these people. Pick a detail already present in the chat and give it an unexpected practical consequence. Let one effect change how another plays out. With one tag, give that effect an unusual use. Make the outcome surprising but easy to trace back to the setup. Use everyday nouns and direct verbs.',
         'Keep the inventiveness in the situation. Omit dialogue, thoughts, mood, sensory description, metaphors, sales pitches and teaser questions. Avoid generic filler like “things heat up.” A video listing is the writing style; filming, a set or an audience only belongs in the plot if the inputs call for it.',
-        'In this roleplay the adults found NHent AI, a magical site styled like nhentai. Treat the site as an established fact unless its discovery matters to this scene.',
+        WEBSITE,
+        'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
         'Use the chat and author outline for facts and continuity, regardless of their writing style. Preserve edits and completed events when adding tags. The tags literally change reality. Keep the assigned targets, solo mode and the player’s control of their persona.',
         'Return only JSON with two fields: "synopsis" contains the entire reader-facing paragraph, and "beats" contains timing metadata. Example shape: {"synopsis":"…","beats":[{"slot":1,"cooldown":0}]}. Keep the synopsis within 500 tokens.',
-        'Return one entry per supplied slot in slot order. Use cooldown 0 for immediate effects, or 1–20 replies from the same start if a delay serves this plot. Effects can coincide. For a conditional slot include a short, concrete "trigger" in English. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
+        'Return one entry per supplied slot in slot order. Use cooldown 0 for effects that belong in the opening moment. For later developments use delays of 1–20 replies from the same start, or the appropriate trigger for a conditional effect. Effects can coincide. For a conditional slot include a short, concrete "trigger" in English. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
     ].join(' ');
     const prompt = {
         solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16), authorOutline: state.plotDraft ?? state.manualPlot ?? state.plan?.beats.map(beat => beat.text).join('\n'),
@@ -615,13 +616,17 @@ function deviceHeld(history) {
     return history.events.findLast(event => typeof event.deviceHeld === 'boolean')?.deviceHeld ?? false;
 }
 
+function deviceExclusions(filters = EMPTY_FILTERS) {
+    return {...filters, tags: filters.tags.filter(id => findDeviceTag(id))};
+}
+
 function deviceMenu(state, history) {
     const current = state.selected.map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target + (item.locked ? ' (locked)' : ''));
     const active = activeEffects(history).map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target);
     return [
         'NHent AI is in hand. Tag names by type/subtype:\n' + tagNames,
         'Selected in order: ' + (current.join(', ') || 'none') + '. Active: ' + (active.join(', ') || 'none') + '. Mode: ' + (state.solo || 'duo') + '.',
-        'Random exclusions set by player: ' + JSON.stringify(preferences().filters) + '. Additional exclusions on this device: ' + JSON.stringify(state.deviceFilters ?? EMPTY_FILTERS) + '.',
+        'Random exclusions set by player: ' + JSON.stringify(deviceExclusions(preferences().filters)) + '. Additional exclusions on this device: ' + JSON.stringify(deviceExclusions(state.deviceFilters)) + '.',
         'Plot slots: ' + (state.plan?.cancelled ? 'stopped' : state.plan?.beats.map((beat, i) => (i + 1) + '. ' + TAG_BY_ID.get(beat.id)?.label).join(', ') || 'none') + '.',
         'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
         'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
@@ -632,8 +637,7 @@ function deviceMenu(state, history) {
 }
 
 function deviceHint() {
-    return 'When the character takes or opens NHent AI, they can choose immediately. Available tags: ' + playableTags.map(tag => tag.label).join(', ')
-        + '. Whenever the character chooses on screen, append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] using the actual choices. Valid targets: char, user, scene, both. For a random roll append [NHENT]{"op":"random","count":4}[/NHENT]. These actions open the screen and start the plot. To only view the full menu append [NHENT]{"op":"open"}[/NHENT].';
+    return 'When the character takes or opens NHent AI, use the open tool or append [NHENT]{"op":"open"}[/NHENT] to read its tag menu. Whenever the character chooses on screen, append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] using the actual choices. Valid targets: char, user, scene, both. For a random roll append [NHENT]{"op":"random","count":4}[/NHENT]. These actions open the screen and start the plot.';
 }
 
 const deviceFooter = /<!--\s*nhent\s+([\s\S]*?)-->|\[NHENT\]([\s\S]*?)\[\/NHENT\]/gi;
@@ -808,25 +812,25 @@ function prepareGeneration(type, _, dryRun) {
     const remote = preferences().bot && type !== 'continue';
     if (!current.length && !steps.length && !reaction && !ending && !state.manualPlot && !remote) return;
 
-    const instructions = [WEBSITE, 'NHent AI — established magical changes in the fictional scene. Keep normal roleplay voice and presentation.'];
+    const instructions = [WEBSITE, 'Keep the normal roleplay voice. Let the scene unfold gradually across replies. Play the immediate moment, then leave room for the player to respond before moving to later developments.'];
     if (remote) instructions.push(deviceHeld(history) ? deviceMenu(state, history) : deviceHint());
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
     if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
         + ending.effects.map(beat => who(state, beat.target) + ' — ' + TAG_BY_ID.get(beat.id)?.label).join(', '));
-    if (!ending && state.manualPlot) instructions.push('Author’s plot for this chat. Follow its direction naturally over successive replies, preserving scheduled rewrite timing:\n' + state.manualPlot);
+    if (!ending && state.manualPlot) instructions.push('Author’s plot for this chat. Use the outline as a direction for later replies. Stay with the current moment and respect the scheduled timing:\n' + state.manualPlot);
     if (canCancel) instructions.push('If the character chooses to end all rewrites, play the return to normal in this reply and put ' + CANCEL_MARKER + ' on a separate final line. This takes priority over any scheduled beat.');
     if (!ending && reaction) instructions.push(
         who(state, 'char') + ' gives ' + who(state, 'user') + ' a slap, says “Ты совсем ебнутый?” in direct speech, '
         + 'and explains that they find the persona’s desire filthy and disgusting. Keep this brief and stay in character.',
     );
     if (steps.length) {
-        instructions.push('All selected rewrites are listed together. Apply every ready rewrite in this reply. Delays are independent.');
+        instructions.push('All selected rewrites are listed together. Establish the ready changes in the current moment. Let their consequences unfold over later exchanges at the pace of the conversation. Each delay is independent.');
         for (const {index, beat, wait} of steps) {
             const description = 'Slot ' + (index + 1) + ': ' + realityLine(state, beat);
             if (wait) {
                 const cue = !state.plan.edited && (beat.trigger || beat.text);
-                instructions.push(description + ' — suggested delay: ' + wait + ' replies. If the current scene already provides a fitting opportunity'
+                instructions.push(description + ' — suggested delay: ' + wait + ' replies. If the current exchange has already reached its cue'
                     + (cue ? ' (' + cue + ')' : '') + ', apply it immediately and append [[TR_APPLIED:' + (index + 1) + ']]. Otherwise keep it pending.');
                 continue;
             }
@@ -1116,7 +1120,7 @@ function registerTool() {
         parameters: {
             type: 'object',
             properties: {
-                tag: { type: 'string', enum: TAGS.filter(tag => !tag.local).map(tag => tag.id) },
+                tag: { type: 'string', enum: playableTags.map(tag => tag.id) },
                 target: { type: 'string', enum: ['char', 'user', 'both', 'scene'] },
                 cooldown: { type: 'integer', minimum: 0, maximum: 20, description: 'Replies to wait before this tag activates. Defaults to zero.' },
             },
