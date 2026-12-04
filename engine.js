@@ -2,6 +2,7 @@ import { TAGS, TAG_BY_ID, TYPES } from './catalog.js';
 
 export const META = 'tagRewrite';
 export const APPLIED_MARKER = '[[TR_APPLIED]]';
+export const CANCEL_MARKER = '[[TR_CANCEL_ALL]]';
 export const ROLES = ['char', 'user'];
 
 export function newId() {
@@ -12,7 +13,7 @@ export function bootState(subjects, createdAt) {
     return {
         version: 1, id: newId(), epoch: newId(), subjects, createdAt,
         title: '', titleStatus: 'new', solo: '', selected: [], reaction: null,
-        draftVersion: 0, plan: null, cooldown: 2, aware: true, released: [],
+        draftVersion: 0, plan: null, plotDraft: '', manualPlot: '', aware: true, released: [],
     };
 }
 
@@ -35,7 +36,11 @@ function pick(items, random) {
 }
 
 export function randomSelection(state, genders, filters, count, random = Math.random, active = []) {
+    const excluded = tag => filters.types.includes(tag.type) || filters.subtypes.includes(tag.type + '/' + tag.subtype)
+        || filters.tags.includes(tag.id);
     const locked = state.selected.filter(item => item.locked && !TAG_BY_ID.get(item.id)?.local);
+    const blocked = locked.map(item => TAG_BY_ID.get(item.id)).find(tag => tag && excluded(tag));
+    if (blocked) return { error: 'excluded-lock', tag: blocked.label };
     const lockedTypes = new Set(locked.map(item => TAG_BY_ID.get(item.id)?.type));
     if (lockedTypes.size !== locked.length || locked.length > count) {
         return { error: 'locks', available: lockedTypes.size };
@@ -48,8 +53,7 @@ export function randomSelection(state, genders, filters, count, random = Math.ra
 
     const pools = new Map();
     for (const tag of TAGS) {
-        if (tag.local || lockedTypes.has(tag.type) || filters.types.includes(tag.type)
-            || filters.subtypes.includes(tag.type + '/' + tag.subtype) || filters.tags.includes(tag.id)) continue;
+        if (tag.local || lockedTypes.has(tag.type) || excluded(tag)) continue;
         const targets = targetsFor(tag, state, genders);
         if (targets.length && !conflictsWith(tag, [...locked, ...active])) {
             if (!pools.has(tag.type)) pools.set(tag.type, []);
@@ -116,7 +120,10 @@ export function readBeats(output, input) {
             throw new Error('A plot beat is missing or out of order.');
         }
         const tag = TAG_BY_ID.get(item.id);
-        return { ...item, text: raw.text.trim().slice(0, 1600),
+        if (!Number.isInteger(raw.cooldown) || raw.cooldown < 5 || raw.cooldown > 30) {
+            throw new Error('Each plot beat needs a cooldown from 5 to 30 replies. Try generating the plot again.');
+        }
+        return { ...item, text: raw.text.trim().slice(0, 1600), cooldown: raw.cooldown,
             trigger: tag.conditional ? String(raw.trigger ?? '').trim().slice(0, 320) : '' };
     });
 }
@@ -156,13 +163,35 @@ export function clearStamp(message) {
 
 export function nextBeat(state, history) {
     const plan = state.plan;
-    if (!plan) return null;
+    if (!plan || plan.cancelled) return null;
     const done = new Set(history.events.filter(event => event.planId === plan.id).map(event => event.index));
     const index = plan.beats.findIndex((_, i) => !done.has(i) && !plan.skipped.includes(i));
     if (index === -1) return null;
     const beat = plan.beats[index];
-    const previous = history.events.findLast(event => event.beat?.id === beat.id && event.beat?.target === beat.target);
-    return { index, planId: plan.id, beat, wait: previous ? Math.max(0, state.cooldown - (history.turns - previous.turn)) : 0 };
+    return { index, planId: plan.id, beat, wait: cooldownClock(history)?.remaining ?? 0 };
+}
+
+export function cooldownClock(history) {
+    const last = history.events.findLast(event => event.beat);
+    if (!last) return null;
+    const total = last.beat.cooldown ?? 5;
+    const remaining = Math.max(0, total - (history.turns - last.turn));
+    return remaining ? { remaining, total, id: last.beat.id } : null;
+}
+
+export function stopRewrites(state, history) {
+    const active = activeEffects(history);
+    const summary = active.map(beat => ({ id: beat.id, target: beat.target }));
+    const hadScene = Boolean(active.length || state.manualPlot || nextBeat(state, history) || state.reaction || history.events.some(event => event.beat));
+    state.epoch = newId();
+    state.draftVersion++;
+    if (state.plan) state.plan.cancelled = true;
+    state.manualPlot = '';
+    state.reaction = null;
+    state.released = [];
+    // Keep an unacknowledged ending if a second stop arrives before the reply.
+    if (hadScene) state.ending = { id: newId(), effects: summary };
+    else if (history.events.some(event => event.endingId === state.ending?.id && event.endingId)) state.ending = null;
 }
 
 export function activeEffects(history) {

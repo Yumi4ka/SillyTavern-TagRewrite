@@ -1,6 +1,6 @@
-# TagRewrite
+# NHent AI
 
-TagRewrite is a SillyTavern extension for turning tags into literal changes to a roleplay scene. It keeps generated plans, participants, queued steps, and effects tied to the chat.
+NHent AI is a SillyTavern extension for turning tags into literal changes to a roleplay scene. It keeps generated plans, participants, queued steps, and effects tied to the chat.
 
 ## Install
 
@@ -8,14 +8,18 @@ In SillyTavern, open **Extensions → Install Extension** and enter this reposit
 
 ## Use
 
-1. Open a chat and select **TR**. Set the participants' gender in **Settings**. The settings are remembered by character or persona.
+1. Open a chat and select the **N** widget. Set the participants' gender in **Settings**, where you can also resize the window and widget independently. Drag the N to move the widget, or drag the title bar to move the window. Positions are remembered on this device. The native extension drawer also has a widget size slider and a position reset.
 2. Select tags in **Tags**, choose their targets, and arrange them in order. **Random** rolls 3–7 distinct types and supports exclusions and locks. **Solo** focuses on either the character or the persona.
-3. Use **Generate Plot**. The collapsed **Plot** on **Title** contains the editable beats. **Regenerate Plot** makes a different plan from the same selection when it has not changed.
-4. Continue the chat. Each new beat waits its turn, and context-sensitive beats wait for the applicable moment. Use **Skip** to move past a waiting beat or **End effect** to stop carrying an active rewrite into later prompts.
+3. Use **Generate Plot** for editable beats, or open **Title → Plot**, write your own outline and choose **Apply plot**. A manual outline works with zero tags. With tags selected, their order still controls when changes enter the scene.
+4. After a tag takes effect, **Title** shows the replies left until the next eligible tag. The model chooses 5–30 replies per beat. Conditional beats also wait for their cue. **Skip** skips a beat. **End effect** releases one active change. **Restore reality** stops the queue and asks the characters to play the end of the magic in their next reply. Your selection and written draft stay available.
 
 The display title appears as **New Chat** until you rename it or the title request completes after 30 messages. It is stored as extension metadata. For background requests, select the current Tavern model, an existing connection profile, or a custom OpenAI-compatible endpoint. Custom keys are stored by SillyTavern.
 
-**Character can use tags** exposes a queue tool when the chat connection supports Function Calling. **Clear effect history** clears the plan and the recorded active effects for the current chat.
+Open **SillyTavern → Extensions → NHent AI**. **Plot API** configures the text model for plot and title generation. **Cover API** separately configures images and the shared cover prompt. Choose Tavern Image Generation, Rakk Joppie, or a custom image model compatible with Chat Completions that returns an inline image. Each custom connection has its own endpoint, model, and API key. After 30 messages, the configured image provider can generate the chat cover automatically. An empty prompt uses scene details. **Settings → Cover** lets you generate a cover manually or restore an avatar.
+
+Enable **Settings → Story → Character can use the app** to let a character open the device in the story. While open, its screen lists the playable tag names. Characters can choose and arrange tags, roll 3–7, use solo mode, operate the plot and cover, and end effects. Connections with Function Calling can read the screen immediately. Other connections use a hidden reply command and receive the catalogue on the following turn. Character exclusions apply to their rolls in this chat alongside the player’s exclusions. **Tags → Random → Exclusions → Reset exclusions** restores the player’s full pool in one tap.
+
+**Clear effect history** clears the plan, manual outline and recorded effects for the current chat.
 
 The popularity counts are a snapshot. Extension-specific tags and tags with an unverified count have no count displayed.
 

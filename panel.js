@@ -2,22 +2,42 @@ import { TAGS, TAG_BY_ID, TYPES, countLabel } from './catalog.js';
 import { targetsFor } from './engine.js';
 
 const RU = {
+    'In random pool': 'В случайном выборе', 'Excluded by type or subtype': 'Отключено типом или подвидом',
+    'Reset exclusions': 'Сбросить исключения', 'Character can use the app': 'Персонаж может пользоваться приложением',
+    'Exclusions': 'Исключения', 'Exclude from random rolls': 'Исключить из случайного выбора', 'Done': 'Готово',
+    'Roll': 'Подобрать',
+    'Plot API': 'API сюжета', 'Cover API': 'API обложки', 'Widget': 'Виджет',
+    'Reset positions': 'Сбросить положение',
+    'Custom image model (Chat Completions)': 'Своя модель изображений (Chat Completions)',
+    'Cover settings': 'Настройки обложки', 'Your plot': 'Свой сюжет',
+    'Write a plot for this chat…': 'Напиши сюжет для этого чата…', 'Apply plot': 'Применить сюжет',
+    'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'До следующего тега', 'Replies left': 'Осталось ответов',
+    'Stopped': 'Остановлен',
+    'Restore reality': 'Вернуть реальность', 'All rewrites stopped.': 'Действие магии прекращено.',
+    'Shared across chats. Leave empty to use the current scene.': 'Для всех чатов. Оставь пустым, чтобы взять за основу текущую сцену.',
+    'Character can use or cancel tags': 'Персонаж может применять и отменять теги',
+    'Interface': 'Интерфейс', 'Story': 'История', 'Connections': 'Подключения',
     'Title': 'Титул', 'Tags': 'Теги', 'Settings': 'Настройки', 'Close': 'Закрыть',
     'New Chat': 'Новый чат', 'Open a chat to start.': 'Открой чат, чтобы начать.',
+    'Cover': 'Обложка', 'Generate cover': 'Создать обложку', 'Generating cover…': 'Создаю обложку…',
+    'Cover prompt': 'Описание обложки', 'Use the current scene': 'По текущей сцене',
+    'Use avatar': 'Вернуть аватар', 'Cover ready.': 'Обложка готова.',
+    'Cover generator': 'Генератор обложки', 'Tavern Image Generation': 'Генератор SillyTavern',
     'Characters': 'Персонажи', 'Pages': 'Страницы', 'Uploaded': 'Загружено',
     'Add tags': 'Добавить теги', 'Plot': 'Сюжет', 'Active rewrites': 'Активные изменения',
     'Next': 'Далее', 'Skip': 'Пропустить', 'End effect': 'Снять эффект',
     'Character': 'Персонаж', 'User': 'Персона', 'Both': 'Оба', 'Scene': 'Сцена',
     'Manual': 'Вручную', 'Random': 'Случайно', 'Solo': 'Соло', 'Duo': 'Вдвоём',
-    'Search tags': 'Найти тег', 'Popular': 'Популярные', 'Types': 'Типы', 'Subtypes': 'Подвиды',
+    'Search tags': 'Найти тег', 'Sort tags': 'Порядок тегов', 'Popular': 'Популярные', 'Types': 'Типы', 'Subtypes': 'Подвиды',
     'Reroll Tags': 'Перебросить теги', 'Random tags': 'Количество тегов', 'Individual tags': 'Отдельные теги',
     'No tags match.': 'Теги не найдены.', 'No plot yet.': 'Сюжет ещё не создан.',
+    'Selected tags': 'Выбранные теги',
     'Generate Plot': 'Создать сюжет', 'Regenerate Plot': 'Пересоздать сюжет',
     'Writing plot…': 'Пишу сюжет…', 'Naming chat…': 'Придумываю название…', 'Retry title': 'Повторить запрос названия',
     'Move earlier': 'Передвинуть выше', 'Move later': 'Передвинуть ниже',
     'Lock tag': 'Закрепить тег', 'Unlock tag': 'Открепить тег', 'Remove tag': 'Убрать тег',
-    'Enabled': 'Включено', 'Language': 'Язык', 'Window size': 'Размер окна',
-    'Select gender': 'Выбрать пол', 'Female': 'Женский', 'Male': 'Мужской',
+    'Enabled': 'Включено', 'Language': 'Язык', 'Window size': 'Размер окна', 'Widget size': 'Размер виджета',
+    'Select gender': 'Выбрать пол', 'Female': 'Женщина', 'Male': 'Мужчина',
     'Nonbinary': 'Небинарный', 'Other': 'Другой',
     'Cooldown in replies': 'Кулдаун в ответах', 'Characters notice the rewrite': 'Персонажи замечают перемены',
     'Model connection': 'Подключение модели', 'Current Tavern model': 'Текущая модель Tavern',
@@ -25,7 +45,6 @@ const RU = {
     'Choose a profile': 'Выбрать профиль', 'API base URL': 'Базовый URL API', 'Model ID': 'ID модели',
     'API key': 'Ключ API', 'Save connection': 'Сохранить подключение', 'Key saved': 'Ключ сохранён',
     'Character can use tags': 'Персонаж может применять теги',
-    'This connection needs Function Calling for character access.': 'Для доступа персонажа включи Function Calling на совместимом подключении.',
     'Clear effect history': 'Очистить историю эффектов',
     'Clear the plot and effect history for this chat?': 'Удалить сюжет и историю эффектов этого чата?',
     'Clothing': 'Одежда', 'Appearance': 'Внешность', 'Body': 'Тело', 'Mind': 'Менталка',
@@ -43,6 +62,10 @@ const RU = {
 
 const ROLES = { char: 'Character', user: 'User', both: 'Both', scene: 'Scene' };
 const GENDERS = { '': 'Select gender', female: 'Female', male: 'Male', nonbinary: 'Nonbinary', other: 'Other' };
+const SIZES = {
+    scale: { label: 'Window size', min: 70, max: 125, step: 5, defaultValue: 100, unit: '%' },
+    widgetSize: { label: 'Widget size', min: 32, max: 96, step: 2, defaultValue: 46, unit: ' px' },
+};
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
@@ -55,62 +78,309 @@ function button(text, action, attrs = '', classes = '') {
     return '<button type="button" class="' + classes + '" data-action="' + action + '" ' + attrs + '>' + text + '</button>';
 }
 
-function check(text, action, value, attrs = '') {
-    return '<label class="tr-check"><input type="checkbox" data-action="' + action + '" '
-        + attrs + (value ? ' checked' : '') + '> ' + escape(text) + '</label>';
-}
-
-function row(label, value) {
-    return '<div class="tr-row"><dt>' + escape(label) + '</dt><dd>' + value + '</dd></div>';
+function row(label, value, action = '') {
+    if (action) return '<div class="tr-row tr-tag-row"><dt>' + escape(label) + '</dt><dd>' + value + action + '</dd></div>';
+    return '<div class="tr-row"><dt>' + escape(label) + '</dt><dd><div class="tr-row-values">' + value + '</div></dd></div>';
 }
 
 function field(label, value) {
     return '<label class="tr-field"><span>' + escape(label) + '</span>' + value + '</label>';
 }
 
-function pill(tag, action, attrs = '') {
+// Monochrome navigation and action icons follow the current theme and text scale.
+function icon(name) {
+    const paths = {
+        Title: 'M3 4h11a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2Zm3 0v14M8 8h5',
+        Tags: 'M3 3h7l8 8-7 7-8-8Zm4 4h.01',
+        Settings: 'M3 6h6m4 0h4M3 14h2m4 0h8M9 4v4m4-4v4M5 12v4m4-4v4M9 4h4m-4 4h4M5 12h4m-4 4h4',
+        Cover: 'M3 4h14v12H3Zm0 10 5-5 3 3 2-2 4 4M13 7h.01',
+        Plot: 'M4 3h12v14H4Zm3 4h6m-6 3h6m-6 3h4',
+        Exclusions: 'M3 5h14M5 10h10m-7 5h4',
+        Search: 'M14 9a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-1.6 3.6L17 17',
+    };
+    return '<svg class="tr-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[name] + '"/></svg>';
+}
+
+function pillContent(tag) {
     const count = countLabel(tag.count);
-    return button('<span>' + escape(tag.label) + '</span>' + (count ? '<small>' + count + '</small>' : ''),
-        action, 'data-key="' + escape(tag.id) + '" ' + attrs, 'tr-pill');
+    return '<span>' + escape(tag.label) + '</span>' + (count ? '<small>' + count + '</small>' : '');
+}
+
+function pill(tag, action, attrs = '') {
+    return button(pillContent(tag), action, 'data-key="' + escape(tag.id) + '" title="' + escape(tag.label) + '" ' + attrs, 'tr-pill');
+}
+
+function sizeValue(key, value) {
+    const { min, max, defaultValue } = SIZES[key];
+    return Math.max(min, Math.min(max, Number(value) || defaultValue));
+}
+
+function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
+    const root = document.createElement('div');
+    root.id = 'nhent-ai-extension-settings';
+    root.className = 'inline-drawer';
+    root.innerHTML = `<button type="button" class="inline-drawer-toggle inline-drawer-header" aria-expanded="false" aria-controls="nhent-ai-connections">
+        <b>NHent AI</b><span aria-hidden="true" class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></span></button>
+        <div class="inline-drawer-content" id="nhent-ai-connections"><form class="tr-native-form" aria-labelledby="tr-plot-api"><h4 id="tr-plot-api" data-label="Plot API"></h4>
+        <label><span data-label="Model connection"></span><select name="connection" class="text_pole">
+            <option value="current" data-label="Current Tavern model"></option><option value="profile" data-label="Connection profile"></option>
+            <option value="custom" data-label="Custom endpoint"></option></select></label>
+        <label data-mode="profile"><span data-label="Connection profile"></span><select name="profileId" class="text_pole"></select></label>
+        <label data-mode="custom"><span data-label="API base URL"></span><input name="endpoint" type="url" required class="text_pole" placeholder="https://example.com/v1"></label>
+        <label data-mode="custom"><span data-label="Model ID"></span><input name="model" required class="text_pole"></label>
+        <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
+        <button data-mode="custom" type="submit" class="menu_button" data-label="Save connection"></button>
+        <div role="status" aria-live="polite"></div></form>
+        <form class="tr-native-form" aria-labelledby="tr-cover-api"><h4 id="tr-cover-api" data-label="Cover API"></h4>
+        <label><span data-label="Cover generator"></span><select class="text_pole" name="coverProvider">
+            <option value="tavern" data-label="Tavern Image Generation"></option><option value="rakk">Rakk Joppie</option>
+            <option value="custom" data-label="Custom image model (Chat Completions)"></option></select></label>
+        <label data-mode="custom"><span data-label="API base URL"></span><input name="endpoint" type="url" required class="text_pole" placeholder="https://example.com/v1"></label>
+        <label data-mode="custom"><span data-label="Model ID"></span><input name="model" required class="text_pole"></label>
+        <label data-mode="custom"><span data-label="API key"></span><input name="apiKey" type="password" autocomplete="off" class="text_pole"></label>
+        <label><span data-label="Cover prompt"></span><textarea name="coverPrompt" class="text_pole" rows="3" maxlength="900" aria-describedby="nhent-ai-prompt-note"></textarea></label>
+        <small id="nhent-ai-prompt-note" data-label="Shared across chats. Leave empty to use the current scene."></small>
+        <button data-mode="custom" type="submit" class="menu_button" data-label="Save connection"></button>
+        <div role="status" aria-live="polite"></div></form>
+        <section class="tr-native-form"><h4 data-label="Widget"></h4><label><span data-label="Widget size"></span>
+        <span class="tr-native-size"><input type="range" name="widgetSize" min="${SIZES.widgetSize.min}" max="${SIZES.widgetSize.max}" step="${SIZES.widgetSize.step}"><output></output></span></label>
+        <button type="button" class="menu_button" data-label="Reset positions"></button></section></div>`;
+    const header = root.querySelector('.inline-drawer-header');
+    const [plotForm, coverForm] = root.querySelectorAll('form');
+    const controls = plotForm.elements;
+    const imageControls = coverForm.elements;
+    const sizeSlider = root.querySelector('[name="widgetSize"]');
+    const sizeOutput = root.querySelector('output');
+    root.querySelector('[data-label="Reset positions"]').addEventListener('click', resetPositions);
+    let locale;
+    let profileOptions;
+    const translate = key => locale === 'ru' ? RU[key] ?? key : key;
+
+    function sync(data) {
+        const { prefs, profiles, coverPrompt } = data;
+        if (locale !== prefs.language) {
+            locale = prefs.language;
+            for (const node of root.querySelectorAll('[data-label]')) node.textContent = translate(node.dataset.label);
+            imageControls.coverPrompt.placeholder = translate('Use the current scene');
+        }
+        const options = option('', translate('Choose a profile'), '') + profiles.map(profile => option(profile.id, profile.name)).join('');
+        if (profileOptions !== options) {
+            controls.profileId.innerHTML = options;
+            profileOptions = options;
+        }
+        controls.profileId.value = prefs.profileId ?? '';
+        controls.connection.value = prefs.connection;
+        imageControls.coverProvider.value = prefs.coverProvider ?? 'tavern';
+        syncForm(plotForm, prefs.connection, prefs);
+        syncForm(coverForm, imageControls.coverProvider.value, prefs.imageConnection ?? {});
+        sizeSlider.value = sizeValue('widgetSize', prefs.widgetSize);
+        sizeOutput.value = sizeSlider.value + ' px';
+        if (imageControls.coverPrompt.value !== coverPrompt) imageControls.coverPrompt.value = coverPrompt ?? '';
+    }
+
+    function syncForm(form, mode, config) {
+        const controls = form.elements;
+        for (const node of form.querySelectorAll('[data-mode]')) {
+            node.hidden = node.dataset.mode !== mode;
+            if (node.matches('label')) node.querySelector('input,select').disabled = node.hidden;
+        }
+        // Message events also refresh the widget. Preserve unsaved endpoint and model edits.
+        for (const key of ['endpoint', 'model']) {
+            const input = controls[key];
+            const dirty = input.value !== input.defaultValue;
+            input.defaultValue = config[key] ?? '';
+            if (!dirty) input.value = input.defaultValue;
+        }
+        if (form.dataset.modeSelected !== mode) {
+            controls.apiKey.value = '';
+            form.querySelector('[role="status"]').textContent = '';
+            form.dataset.modeSelected = mode;
+        }
+        controls.apiKey.placeholder = config.secretId ? translate('Key saved') : '';
+    }
+
+    function attach() {
+        const host = document.getElementById('extensions_settings') || document.getElementById('extensions_settings2');
+        if (!host) return false;
+        host.append(root);
+        sync(view());
+        return true;
+    }
+    if (!attach()) {
+        const observer = new MutationObserver(() => { if (attach()) observer.disconnect(); });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+    header.addEventListener('click', () => {
+        header.setAttribute('aria-expanded', String(header.getAttribute('aria-expanded') !== 'true'));
+        sync(view());
+    });
+    root.addEventListener('change', async ({ target }) => {
+        if (!['connection', 'profileId', 'coverProvider', 'widgetSize'].includes(target.name)) return;
+        try {
+            await handle('preference', { key: target.name, value: target === sizeSlider ? Number(target.value) : target.value });
+            sync(view());
+        } catch (error) { (target.form ?? plotForm).querySelector('[role="status"]').textContent = error.message; }
+    });
+    sizeSlider.addEventListener('input', () => {
+        sizeOutput.value = sizeSlider.value + ' px';
+        resizeWidget(sizeSlider.value);
+    });
+    imageControls.coverPrompt.addEventListener('input', () => {
+        void handle('cover-prompt', { value: imageControls.coverPrompt.value }).catch(error => {
+            coverForm.querySelector('[role="status"]').textContent = error.message;
+        });
+    });
+    root.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.target;
+        if (form.dataset.modeSelected !== 'custom') return;
+        const controls = form.elements;
+        const submits = root.querySelectorAll('[type="submit"]');
+        if (submits[0].disabled) return;
+        for (const submit of submits) submit.disabled = true;
+        const status = form.querySelector('[role="status"]');
+        status.textContent = '';
+        try {
+            const image = form === coverForm;
+            await handle(image ? 'custom-image' : 'custom', { endpoint: controls.endpoint.value, model: controls.model.value, apiKey: controls.apiKey.value });
+            controls.apiKey.value = '';
+            const data = view();
+            const config = image ? data.prefs.imageConnection : data.prefs;
+            controls.endpoint.value = config.endpoint;
+            controls.model.value = config.model;
+            sync(data);
+            status.textContent = translate('Custom connection saved.');
+        } catch (error) { status.textContent = error.message; }
+        finally { for (const submit of submits) submit.disabled = false; }
+    });
+    return () => { if (root.isConnected && header.getAttribute('aria-expanded') === 'true') sync(view()); };
+}
+
+function enableDrag(element, storageKey, canStart) {
+    let position;
+    try { position = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Storage may be disabled. */ }
+    if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y)) position = null;
+    let gesture;
+    let suppressClick = false;
+    function bounds() {
+        const viewport = window.visualViewport;
+        const rect = element.getBoundingClientRect();
+        return { left: viewport?.offsetLeft ?? 0, top: viewport?.offsetTop ?? 0,
+            dx: Math.max(0, (viewport?.width ?? window.innerWidth) - rect.width),
+            dy: Math.max(0, (viewport?.height ?? window.innerHeight) - rect.height) };
+    }
+    const clamp = value => Math.max(0, Math.min(1, value));
+    function restore() {
+        if (!position || !element.getClientRects().length) return;
+        element.classList.add('tr-floating');
+        const area = bounds();
+        element.style.left = area.left + clamp(position.x) * area.dx + 'px';
+        element.style.top = area.top + clamp(position.y) * area.dy + 'px';
+    }
+    element.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0 || !canStart(event.target)) return;
+        suppressClick = false;
+        const rect = element.getBoundingClientRect();
+        gesture = { id: event.pointerId, x: event.clientX, y: event.clientY,
+            grabX: (event.clientX - rect.left) / rect.width, grabY: event.clientY - rect.top, moved: false };
+        element.setPointerCapture(event.pointerId);
+    });
+    element.addEventListener('pointermove', event => {
+        if (gesture?.id !== event.pointerId) return;
+        if (!gesture.moved && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 6) return;
+        gesture.moved = true;
+        element.classList.add('tr-floating');
+        const area = bounds();
+        position = {
+            x: area.dx ? clamp((event.clientX - gesture.grabX * element.getBoundingClientRect().width - area.left) / area.dx) : 0.5,
+            y: area.dy ? clamp((event.clientY - gesture.grabY - area.top) / area.dy) : 0.5,
+        };
+        restore();
+    });
+    function finish(event) {
+        if (gesture?.id !== event.pointerId) return;
+        suppressClick = gesture.moved;
+        if (gesture.moved) {
+            try { localStorage.setItem(storageKey, JSON.stringify(position)); } catch { /* Keep the in-memory position. */ }
+        }
+        gesture = null;
+    }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) element.addEventListener(type, finish);
+    element.addEventListener('click', event => {
+        if (suppressClick && event.detail) {
+            suppressClick = false;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+    function reset() {
+        position = null;
+        element.classList.remove('tr-floating');
+        element.style.removeProperty('left');
+        element.style.removeProperty('top');
+        try { localStorage.removeItem(storageKey); } catch { /* The in-memory reset still applies. */ }
+    }
+    return { restore, reset };
 }
 
 export function mountPanel({ view, handle, report }) {
     const launch = document.createElement('button');
     launch.className = 'tr-launch';
     launch.type = 'button';
-    launch.title = 'TagRewrite';
-    launch.setAttribute('aria-label', 'Open TagRewrite');
-    launch.textContent = 'TR';
+    launch.title = 'NHent AI';
+    launch.setAttribute('aria-label', 'Open NHent AI');
+    launch.innerHTML = '<span class="tr-widget-mark" aria-hidden="true"></span>';
     document.body.append(launch);
 
     const panel = document.createElement('dialog');
     panel.className = 'tr-panel';
-    panel.setAttribute('aria-label', 'TagRewrite');
+    panel.setAttribute('aria-label', 'NHent AI');
     document.body.append(panel);
+    const widgetDrag = enableDrag(launch, 'nhent-ai.widget-position', () => true);
+    const panelDrag = enableDrag(panel, 'nhent-ai.panel-position', target => target.closest('.tr-brandbar') && !target.closest('button'));
+    const refreshConnections = mountConnectionDrawer(view, handle, value => adjustSize('widgetSize', value), () => {
+        widgetDrag.reset();
+        panelDrag.reset();
+    });
     let activeTab = 'Title';
     let mode = 'Manual';
     let sort = 'Popular';
     let search = '';
     let plotOpen = false;
-    let filtersOpen = false;
+    let selectionOpen = false;
+    let redrawPending = false;
     let feedback = '';
     let failed = false;
     let locale = 'en';
     const t = key => locale === 'ru' ? RU[key] ?? key : key;
 
+    function adjustSize(key, value) {
+        const size = sizeValue(key, value);
+        const property = key === 'scale' ? '--tr-scale' : '--tr-widget-size';
+        const unit = key === 'scale' ? String(size / 100) : size + 'px';
+        const element = key === 'widgetSize' ? launch : panel;
+        element.style.setProperty(property, unit);
+        if (key === 'widgetSize') widgetDrag.restore();
+        else panelDrag.restore();
+        const output = panel.querySelector('[data-size-output="' + key + '"]');
+        if (output) output.value = size + SIZES[key].unit;
+    }
+
     function titleContent(data) {
-        const { state, messageCount, active, pending, titleBusy, plotBusy, history } = data;
+        const { state, messageCount, active, pending, clock, titleBusy, plotBusy, history } = data;
         const localeTag = locale === 'ru' ? 'ru-RU' : 'en-GB';
         const date = new Date(state.createdAt);
         const timestamp = Number.isFinite(date.valueOf()) ? new Intl.DateTimeFormat(localeTag, {
             dateStyle: 'medium', timeStyle: 'short',
         }).format(date) : '—';
-        const title = '<input class="tr-title-input" type="text" data-action="title" maxlength="120" value="'
-            + escape(state.title) + '" placeholder="' + t('New Chat') + '" aria-label="' + t('Title') + '">';
+        const title = '<label class="tr-title-edit"><textarea class="tr-title-input" rows="1" data-action="title" maxlength="120" placeholder="'
+            + t('New Chat') + '" aria-label="' + t('Title') + '">' + escape(state.title) + '</textarea>'
+            + '<span aria-hidden="true">✎</span></label>';
         const titleStatus = titleBusy ? '<small>' + t('Naming chat…') + '</small>'
             : state.titleStatus === 'failed' ? button(t('Retry title'), 'retry-title') : '';
         const tags = state.selected.map(item => TAG_BY_ID.get(item.id)).filter(Boolean);
-        const selected = tags.map(tag => pill(tag, 'tab', 'data-value="Tags"')).join('');
+        const selected = tags.map(tag => '<span class="tr-pill tr-pill-static">' + pillContent(tag) + '</span>').join('');
+        const cover = data.coverUrl ? '<img class="tr-cover" src="' + escape(data.coverUrl) + '" alt="">' : '';
         const plan = state.plan;
         const applied = new Set(history.events.filter(event => event.planId === plan?.id).map(event => event.index));
         const plot = plan ? plan.beats.map((beat, index) => {
@@ -118,68 +388,147 @@ export function mountPanel({ view, handle, report }) {
             const stateSymbol = applied.has(index) ? '✓ ' : plan.skipped.includes(index) ? '⊘ ' : '';
             return field(stateSymbol + (index + 1) + '. ' + label + ' · ' + t(ROLES[beat.target]),
                 '<textarea data-action="edit-beat" data-index="' + index + '" maxlength="1600" rows="3">'
-                + escape(beat.text) + '</textarea>' + (beat.trigger ? '<small>' + escape(beat.trigger) + '</small>' : ''));
-        }).join('') : '<p class="tr-muted">' + t('No plot yet.') + '</p>';
+                + escape(beat.text) + '</textarea>' + (beat.trigger ? '<small>' + escape(beat.trigger) + '</small>' : '')
+                + (beat.cooldown ? '<small>' + t('Cooldown') + ' · ' + beat.cooldown + '</small>' : ''));
+        }).join('') : '';
+        const hasEffects = active.length || clock || pending || data.canStop;
         return [
-            '<div class="tr-titleline">' + title + titleStatus + '</div>',
+            '<section class="tr-title-card"><div class="tr-title-hero">' + cover + '<div class="tr-titleline">'
+                + title + titleStatus + '</div></div>',
             '<dl class="tr-metadata">',
             row(t('Characters'), Object.values(state.subjects).map(subject => '<span class="tr-person">' + escape(subject.name) + '</span>').join('')),
-            row(t('Tags'), '<span class="tr-num">' + tags.length + '</span> ' + selected
-                + button('+', 'tab', 'data-value="Tags" aria-label="' + t('Add tags') + '"', 'tr-plus')),
+            row(t('Tags'), selected || '<span class="tr-num">0</span>',
+                button('+', 'tab', 'data-value="Tags" aria-label="' + t('Add tags') + '"', 'tr-plus')),
             row(t('Pages'), '<span class="tr-num">' + messageCount + '</span>'),
-            row(t('Uploaded'), '<time datetime="' + escape(state.createdAt) + '">' + escape(timestamp) + '</time>'),
-            '</dl>',
+            row(t('Uploaded'), '<time datetime="' + escape(state.createdAt) + '" title="' + escape(timestamp) + '">' + escape(timestamp) + '</time>'),
+            '</dl></section>',
+            hasEffects ? '<div class="tr-effects-card">' : '',
             active.length ? '<section class="tr-active"><h3>' + t('Active rewrites') + '</h3>' + active.map(beat => {
                 const tag = TAG_BY_ID.get(beat.id);
                 return '<div><span>' + escape(tag.label) + ' · ' + t(ROLES[beat.target]) + '</span>'
                     + button('×', 'release', 'data-key="' + escape(beat.eventId) + '" aria-label="' + t('End effect') + '"') + '</div>';
             }).join('') + '</section>' : '',
-            pending ? '<div class="tr-next"><span>' + t('Next') + ' · ' + escape(TAG_BY_ID.get(pending.beat.id)?.label)
-                + (pending.wait ? ' (' + pending.wait + ')' : '') + '</span>' + button(t('Skip'), 'skip') + '</div>' : '',
-            '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + t('Plot') + '</summary>'
-                + plot + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
+            (clock || pending) ? '<section class="tr-timing">' + (pending ? '<div class="tr-next"><span>' + t('Next') + ' · ' + escape(TAG_BY_ID.get(pending.beat.id)?.label)
+                + '</span>' + button(t('Skip'), 'skip') + '</div>' : '')
+                + (clock ? '<label class="tr-clock"><span>' + escape(TAG_BY_ID.get(clock.id)?.label) + ' · ' + t('Replies left') + '</span><strong>' + clock.remaining
+                    + ' / ' + clock.total + '</strong><progress aria-label="' + t('Cooldown') + '" value="' + clock.remaining
+                    + '" max="' + clock.total + '"></progress></label>' : '') + '</section>' : '',
+            data.canStop ? button(t('Restore reality'), 'cancel-all', '', 'tr-stop') : '',
+            hasEffects ? '</div>' : '',
+            '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
+                + (plan?.cancelled ? ' · ' + t('Stopped') : '') + '</summary>'
+                + field(t('Your plot'), '<textarea data-action="plot-draft" rows="4" maxlength="8000" placeholder="' + t('Write a plot for this chat…') + '">' + escape(state.plotDraft ?? '') + '</textarea>')
+                + button(t('Apply plot'), 'apply-plot', '', 'tr-accent') + plot + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
                     'data-value="reuse"' + (plotBusy ? ' disabled' : '')) : '') + '</details>',
         ].join('');
     }
 
-    function filtersContent(data) {
-        const { prefs } = data;
-        const groups = TYPES.map(type => {
-            const tags = TAGS.filter(tag => tag.type === type);
-            const subtypes = [...new Set(tags.map(tag => tag.subtype))];
-            return '<div class="tr-filter-group">' + check(t(type), 'filter', !prefs.filters.types.includes(type),
-                'data-key="types" data-value="' + escape(type) + '"') + '<div>'
-                + subtypes.map(subtype => check(t(subtype), 'filter', !prefs.filters.subtypes.includes(type + '/' + subtype),
-                    'data-key="subtypes" data-value="' + escape(type + '/' + subtype) + '"')).join('') + '</div></div>';
-        }).join('');
-        const individual = TAGS.filter(tag => !tag.local && (!search || tag.label.includes(search.toLowerCase())));
-        return '<details class="tr-filters" data-disclosure="filters"' + (filtersOpen ? ' open' : '') + '>'
-            + '<summary>' + t('Types') + ' / ' + t('Subtypes') + '</summary><div class="tr-filter-grid">' + groups + '</div>'
-            + '<details><summary>' + t('Individual tags') + '</summary><div class="tr-filter-grid">'
-            + individual.map(tag => check(tag.label, 'filter', !prefs.filters.tags.includes(tag.id),
-                'data-key="tags" data-value="' + escape(tag.id) + '"')).join('') + '</div></details></details>';
+    const exclusions = document.createElement('dialog');
+    exclusions.className = 'tr-panel tr-exclusions';
+    exclusions.setAttribute('aria-labelledby', 'tr-exclusions-title');
+    document.body.append(exclusions);
+    const rollTags = TAGS.filter(tag => !tag.local).sort((a, b) => a.label.localeCompare(b.label));
+    const scopes = { tags: 'Tags', types: 'Types', subtypes: 'Subtypes' };
+    let scope = 'tags';
+
+    function updatePoolCount(filters) {
+        const enabled = rollTags.filter(tag => !filters.tags.includes(tag.id) && !filters.types.includes(tag.type)
+            && !filters.subtypes.includes(tag.type + '/' + tag.subtype)).length;
+        exclusions.querySelector('.tr-reset-filters').disabled = !Object.values(filters).some(values => values.length);
+        exclusions.querySelector('output').value = enabled + ' / ' + rollTags.length;
     }
 
+    function renderExclusions() {
+        const { filters } = view().prefs;
+        const searchField = exclusions.querySelector('input[type="search"]');
+        searchField.parentElement.hidden = scope !== 'tags';
+        const query = searchField.value.trim().toLowerCase();
+        const choice = (value, content, inherited = false) => '<button type="button" class="tr-pill" data-filter="' + escape(value)
+            + '" aria-pressed="' + !(inherited || filters[scope].includes(value)) + '"'
+            + (inherited ? ' disabled title="' + t('Excluded by type or subtype') + '"' : '') + '>' + content + '</button>';
+        let rows;
+        if (scope === 'tags') {
+            rows = rollTags.filter(tag => tag.label.includes(query)).map(tag =>
+                choice(tag.id, pillContent(tag), filters.types.includes(tag.type) || filters.subtypes.includes(tag.type + '/' + tag.subtype))).join('');
+        } else if (scope === 'types') {
+            rows = TYPES.map(type => choice(type, '<span>' + escape(t(type)) + '</span>')).join('');
+        } else {
+            rows = TYPES.map(type => {
+                const subtypes = new Set(rollTags.filter(tag => tag.type === type).map(tag => tag.subtype));
+                return '<h4>' + escape(t(type)) + '</h4>' + [...subtypes].map(subtype =>
+                    choice(type + '/' + subtype, '<span>' + escape(t(subtype)) + '</span>', filters.types.includes(type))).join('');
+            }).join('');
+        }
+        exclusions.querySelector('.tr-exclusion-list').innerHTML = rows || '<p>' + t('No tags match.') + '</p>';
+        updatePoolCount(filters);
+        for (const control of exclusions.querySelectorAll('[data-scope]')) {
+            control.setAttribute('aria-pressed', String(control.dataset.scope === scope));
+        }
+    }
+
+    function openExclusions() {
+        scope = 'tags';
+        exclusions.style.setProperty('--tr-scale', panel.style.getPropertyValue('--tr-scale'));
+        exclusions.innerHTML = '<header>' + icon('Exclusions') + '<h3 id="tr-exclusions-title" tabindex="-1" autofocus>' + t('Exclusions') + '</h3>'
+            + '<button type="button" class="tr-done">' + t('Done') + '</button></header>'
+            + '<div class="tr-exclusion-scopes">' + Object.entries(scopes).map(([key, label]) =>
+                '<button type="button" data-scope="' + key + '">' + t(label) + '</button>').join('') + '</div>'
+            + '<label class="tr-search">' + icon('Search') + '<input type="search" placeholder="' + t('Search tags') + '" aria-label="' + t('Search tags') + '"></label>'
+            + '<div class="tr-exclusion-list"></div><footer><button type="button" class="tr-reset-filters">' + t('Reset exclusions') + '</button><span>' + t('In random pool') + '</span><output aria-label="' + t('In random pool') + '"></output></footer>';
+        renderExclusions();
+        exclusions.showModal();
+    }
+    exclusions.addEventListener('click', async event => {
+        if (event.target.closest('.tr-done')) { exclusions.close(); return; }
+        if (event.target.closest('.tr-reset-filters')) {
+            try { await handle('reset-filters'); renderExclusions(); }
+            catch (error) { report(error); }
+            return;
+        }
+        const tag = event.target.closest('[data-filter]');
+        if (tag && !tag.disabled) {
+            const key = scope;
+            const value = tag.dataset.filter;
+            try {
+                await handle('filter', { key, value });
+                const { filters } = view().prefs;
+                tag.setAttribute('aria-pressed', String(!filters[key].includes(value)));
+                updatePoolCount(filters);
+            } catch (error) { renderExclusions(); report(error); }
+            return;
+        }
+        const control = event.target.closest('[data-scope]');
+        if (!control) return;
+        scope = control.dataset.scope;
+        renderExclusions();
+        exclusions.querySelector('.tr-exclusion-list').scrollTop = 0;
+    });
+    exclusions.addEventListener('input', event => {
+        if (event.target.type === 'search') renderExclusions();
+    });
+    exclusions.addEventListener('close', () => panel.querySelector('[data-action="exclusions"]')?.focus({ preventScroll: true }));
+
     function tagsContent(data) {
-        const { state, prefs, genders, plotBusy } = data;
+        const { state, prefs, genders } = data;
         const solo = ['','char','user'].map(role => option(role, role ? t('Solo') + ' · ' + t(ROLES[role]) : t('Duo'), state.solo)).join('');
-        const random = mode === 'Random' ? '<div class="tr-toolbar">'
-            + field(t('Random tags'), '<select data-action="preference" data-key="count">'
-                + [3, 4, 5, 6, 7].map(count => option(String(count), count, String(prefs.count))).join('') + '</select>')
-            + button(t('Reroll Tags'), 'random', '', 'tr-accent') + '</div>' + filtersContent(data) : '';
+        const random = mode === 'Random' ? '<div class="tr-toolbar tr-roll-tools"><select data-action="preference" data-key="count" aria-label="' + t('Random tags') + '">'
+            + [3, 4, 5, 6, 7].map(count => option(String(count), count + (locale === 'ru' ? (count < 5 ? ' тега' : ' тегов') : ' tags'), String(prefs.count))).join('')
+            + '</select>' + button(t('Roll'), 'random', '', 'tr-accent')
+            + button(t('Exclusions'), 'exclusions', 'aria-haspopup="dialog"') + '</div>' : '';
         const list = state.selected.map((item, index) => {
             const tag = TAG_BY_ID.get(item.id);
             if (!tag) return '';
             const targets = targetsFor(tag, state, genders, false)
                 .map(target => option(target, t(ROLES[target]), item.target)).join('');
             const attrs = 'data-index="' + index + '" ';
-            return '<li><span>' + escape(tag.label) + '</span><select data-action="target" aria-label="'
+            return '<li><div class="tr-selection-main"><span>' + escape(tag.label) + '</span><select data-action="target" aria-label="'
                 + t('Characters') + '" ' + attrs + '>' + targets + '</select>'
+                + '</div><div class="tr-selection-controls">'
                 + button('↑', 'move', attrs + 'data-value="-1" aria-label="' + t('Move earlier') + '"' + (index ? '' : ' disabled'))
                 + button('↓', 'move', attrs + 'data-value="1" aria-label="' + t('Move later') + '"' + (index < state.selected.length - 1 ? '' : ' disabled'))
                 + button(item.locked ? '🔒' : '◇', 'lock', attrs + 'aria-label="' + t(item.locked ? 'Unlock tag' : 'Lock tag')
                     + '" aria-pressed="' + Boolean(item.locked) + '"')
-                + button('×', 'remove', attrs + 'aria-label="' + t('Remove tag') + '"') + '</li>';
+                + button('×', 'remove', attrs + 'aria-label="' + t('Remove tag') + '"') + '</div></li>';
         }).join('');
         const matched = TAGS.filter(tag => tag.label.includes(search.trim().toLowerCase())).sort(sort === 'Popular'
             ? (a, b) => (b.count ?? -1) - (a.count ?? -1) || a.label.localeCompare(b.label)
@@ -187,80 +536,103 @@ export function mountPanel({ view, handle, report }) {
         const catalogue = matched.map(tag => pill(tag, 'add',
             (targetsFor(tag, state, genders, false).length ? '' : 'disabled ') + 'aria-pressed="'
             + state.selected.some(item => item.id === tag.id) + '"')).join('');
-        return '<div class="tr-toolbar"><div class="tr-segment">'
+        return '<div class="tr-toolbar tr-mode-toolbar"><div class="tr-segment">'
             + ['Manual', 'Random'].map(item => button(t(item), 'mode', 'data-value="' + item + '" aria-pressed="' + (mode === item) + '"')).join('')
             + '</div><select data-action="solo" aria-label="' + t('Solo') + '">' + solo + '</select></div>'
-            + random + (list ? '<ol class="tr-selected">' + list + '</ol>' : '')
-            + '<div class="tr-toolbar tr-catalog-tools"><input type="search" data-action="search" value="' + escape(search)
-            + '" aria-label="' + t('Search tags') + '" placeholder="' + t('Search tags') + '">'
-            + '<div class="tr-segment">' + ['Popular', 'A–Z'].map(item => button(t(item), 'sort',
-                'data-value="' + item + '" aria-pressed="' + (sort === item) + '"')).join('') + '</div></div>'
-            + (catalogue ? '<div class="tr-catalog">' + catalogue + '</div>' : '<p class="tr-muted tr-catalog-empty">' + t('No tags match.') + '</p>')
-            + '<div class="tr-actions">' + button(plotBusy ? t('Writing plot…') : t('Generate Plot'), 'generate',
-                !state.selected.length || plotBusy || data.titleBusy ? 'disabled' : '', 'tr-accent') + '</div>';
+            + random + (list ? '<details class="tr-selection" data-disclosure="selection"' + (selectionOpen ? ' open' : '') + '>'
+                + '<summary>' + t('Selected tags') + ' <span class="tr-num">' + state.selected.length + '</span></summary>'
+                + '<ol class="tr-selected">' + list + '</ol></details>' : '')
+            + '<div class="tr-toolbar tr-catalog-tools"><label class="tr-search">' + icon('Search') + '<input type="search" data-action="search" value="' + escape(search)
+            + '" aria-label="' + t('Search tags') + '" placeholder="' + t('Search tags') + '"></label>'
+            + '<select class="tr-sort" aria-label="' + t('Sort tags') + '" data-action="sort">'
+            + ['Popular', 'A–Z'].map(item => option(item, t(item), sort)).join('') + '</select></div>'
+            + (catalogue ? '<div class="tr-catalog">' + catalogue + '</div>' : '<p class="tr-muted tr-catalog-empty">' + t('No tags match.') + '</p>');
     }
 
     function settingsContent(data) {
-        const { state, prefs, genders, profiles, toolSupported } = data;
-        const settingsCheck = (label, key) => check(t(label), 'preference', prefs[key], 'data-key="' + key + '"');
-        const settingsSelect = (label, key, values, current) => field(t(label),
+        const { state, prefs, genders, coverBusy } = data;
+        const setting = (label, control) => '<label class="tr-setting-row"><span>' + t(label)
+            + '</span><span class="tr-setting-value">' + control + '</span></label>';
+        const settingsCheck = (label, action, value, key = '') => setting(label,
+            '<input type="checkbox" data-action="' + action + '" data-key="' + key + '"' + (value ? ' checked' : '') + '>');
+        const settingsSelect = (label, key, values, current) => setting(label,
             '<select data-action="preference" data-key="' + key + '">' + Object.entries(values)
                 .map(([value, name]) => option(value, t(name), String(current))).join('') + '</select>');
-        const connection = prefs.connection === 'profile'
-            ? settingsSelect('Connection profile', 'profileId', Object.fromEntries([
-                ['', 'Choose a profile'], ...profiles.map(profile => [profile.id, profile.name]),
-            ]), prefs.profileId)
-            : prefs.connection === 'custom' ? '<form data-custom class="tr-form">'
-                + field(t('API base URL'), '<input type="url" name="endpoint" placeholder="https://example.com/v1" value="' + escape(prefs.endpoint) + '" required>')
-                + field(t('Model ID'), '<input name="model" value="' + escape(prefs.model) + '" required>')
-                + field(t('API key'), '<input type="password" name="apiKey" autocomplete="off" placeholder="' + (prefs.secretId ? t('Key saved') : '') + '">')
-                + '<button type="submit" class="tr-accent">' + t('Save connection') + '</button></form>'
-                : '';
-        return '<div class="tr-settings">'
-            + settingsCheck('Enabled', 'enabled')
+        const sizes = Object.entries(SIZES).map(([key, spec]) => {
+            const value = sizeValue(key, prefs[key]);
+            return setting(spec.label, '<span class="tr-range-control">'
+                + '<input type="range" min="' + spec.min + '" max="' + spec.max + '" step="' + spec.step
+                + '" value="' + value + '" data-action="preference" data-key="' + key + '" aria-label="' + t(spec.label) + '">'
+                + '<output data-size-output="' + key + '">' + value + spec.unit + '</output></span>');
+        }).join('');
+        const participants = state ? '<div class="tr-gender-grid">' + Object.entries(state.subjects).map(([role, subject]) => {
+            const current = Object.hasOwn(GENDERS, genders[role]) ? genders[role] : '';
+            const choices = ['male', 'female', 'nonbinary', ...(current === 'other' ? ['other'] : [])];
+            return '<div class="tr-gender-profile" role="group" aria-label="' + t(ROLES[role]) + '">'
+                + '<div class="tr-gender-label"><span>' + t(ROLES[role]) + '</span><strong>' + escape(subject.name) + '</strong></div>'
+                + '<details class="tr-gender-picker"><summary data-gender-summary data-key="' + role
+                + '" data-gender="' + current + '">' + t(GENDERS[current]) + '</summary>'
+                + '<div class="tr-gender-options">' + choices.map(value => button(t(GENDERS[value]), 'gender',
+                    'data-key="' + role + '" data-value="' + value + '" data-gender="' + value
+                        + '" aria-pressed="' + (current === value) + '"')).join('')
+                + '</div></details></div>';
+        }).join('') + '</div>' : '';
+        const group = (name, controls) => '<section class="tr-setting-group"><h3>' + t(name)
+            + '</h3><div class="tr-setting-list">' + controls + '</div></section>';
+        return '<div class="tr-settings">' + participants
+            + group('Interface', settingsCheck('Enabled', 'preference', prefs.enabled, 'enabled')
             + settingsSelect('Language', 'language', { en: 'English', ru: 'Русский' }, prefs.language)
-            + settingsSelect('Window size', 'scale', { 80: '80%', 90: '90%', 100: '100%', 110: '110%', 125: '125%' }, prefs.scale)
-            + (state ? Object.entries(state.subjects).map(([role, subject]) => field(subject.name + ' · ' + t(ROLES[role]),
-                '<select data-action="gender" data-key="' + role + '">' + Object.entries(GENDERS)
-                    .map(([value, label]) => option(value, t(label), genders[role])).join('') + '</select>')).join('') : '')
-            + (state ? field(t('Cooldown in replies'), '<input data-action="cooldown" type="number" min="0" max="30" value="' + state.cooldown + '">')
-                + check(t('Characters notice the rewrite'), 'aware', state.aware) : '')
-            + settingsSelect('Model connection', 'connection', {
-                current: 'Current Tavern model', profile: 'Connection profile', custom: 'Custom endpoint',
-            }, prefs.connection)
-            + connection + settingsCheck('Character can use tags', 'bot')
-            + (prefs.bot && !toolSupported ? '<p class="tr-muted">' + t('This connection needs Function Calling for character access.') + '</p>' : '')
+            + sizes)
+            + group('Story', settingsCheck('Character can use the app', 'preference', prefs.bot, 'bot')
+            + (state ? settingsCheck('Characters notice the rewrite', 'aware', state.aware) : ''))
+            + (state ? group('Cover', '<div class="tr-cover-actions">'
+                + button(t(coverBusy ? 'Generating cover…' : 'Generate cover'), 'generate-cover', coverBusy ? 'disabled' : '', 'tr-accent')
+                + (state.cover ? button(t('Use avatar'), 'reset-cover', coverBusy ? 'disabled' : '') : '') + '</div>') : '')
             + (state ? button(t('Clear effect history'), 'clear', '', 'tr-danger') : '') + '</div>';
     }
 
     function rememberDetails() {
         const plot = panel.querySelector('[data-disclosure="plot"]');
-        const filters = panel.querySelector('[data-disclosure="filters"]');
+        const selected = panel.querySelector('[data-disclosure="selection"]');
         if (plot) plotOpen = plot.open;
-        if (filters) filtersOpen = filters.open;
+        if (selected) selectionOpen = selected.open;
     }
 
-    function refresh({ focusSearch = false } = {}) {
+    function editingText() {
+        const field = document.activeElement;
+        return panel.contains(field) && field.matches('textarea, input:not([type="checkbox"], [type="range"])');
+    }
+
+    function refresh({ force = false } = {}) {
+        refreshConnections();
         if (!panel.open) return;
+        if (!force && editingText()) {
+            redrawPending = true;
+            return;
+        }
+        redrawPending = false;
         rememberDetails();
         const previousScroll = panel.querySelector('.tr-content')?.scrollTop ?? 0;
         const data = view();
         locale = data.prefs.language;
-        panel.style.setProperty('--tr-scale', Number(data.prefs.scale) / 100);
-        const tabs = ['Title', 'Tags', 'Settings'].map(tab => button(t(tab), 'tab',
+        adjustSize('scale', data.prefs.scale);
+        adjustSize('widgetSize', data.prefs.widgetSize);
+        const tabs = ['Title', 'Tags', 'Settings'].map(tab => button(icon(tab) + t(tab), 'tab',
             'data-value="' + tab + '" role="tab" aria-selected="' + (activeTab === tab) + '"')).join('');
         const content = activeTab === 'Settings' ? settingsContent(data)
             : !data.state ? '<p class="tr-muted">' + t('Open a chat to start.') + '</p>'
                 : activeTab === 'Title' ? titleContent(data) : tagsContent(data);
-        panel.innerHTML = '<header class="tr-header"><nav role="tablist">' + tabs + '</nav>'
-            + button('×', 'close', 'aria-label="' + t('Close') + '"', 'tr-close') + '</header>'
-            + '<div class="tr-content" role="tabpanel">' + content + '</div><div class="tr-status" aria-live="polite"></div>';
+        const action = activeTab === 'Tags' && data.state
+            ? '<div class="tr-dock-action">' + button(data.plotBusy ? t('Writing plot…')
+                : t('Generate Plot') + '<span class="tr-dock-count" aria-hidden="true">' + data.state.selected.length + '</span>',
+                'generate', !data.state.selected.length || data.plotBusy || data.titleBusy ? 'disabled' : '', 'tr-accent') + '</div>'
+            : '';
+        panel.innerHTML = '<header class="tr-header"><div class="tr-brandbar"><span class="tr-brand"><span class="tr-mark" aria-hidden="true">N</span>NHent <span>AI</span></span>'
+            + button('×', 'close', 'aria-label="' + t('Close') + '"', 'tr-close') + '</div><nav role="tablist">' + tabs + '</nav></header>'
+            + '<div class="tr-content" role="tabpanel">' + content + '</div>'
+            + '<footer class="tr-dock"><div class="tr-status" aria-live="polite"></div>' + action + '</footer>';
         panel.querySelector('.tr-content').scrollTop = previousScroll;
         setStatusText();
-        if (focusSearch) {
-            const input = panel.querySelector('[data-action="search"]');
-            input?.focus({ preventScroll: true });
-        }
     }
 
     function setStatusText() {
@@ -277,66 +649,97 @@ export function mountPanel({ view, handle, report }) {
         setStatusText();
     }
 
+    function fitViewport() {
+        const viewport = window.visualViewport;
+        if (viewport) {
+            panel.style.setProperty('--tr-viewport-height', viewport.height + 'px');
+            panel.style.setProperty('--tr-viewport-bottom', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
+        }
+        widgetDrag.restore();
+        panelDrag.restore();
+    }
+
+    window.addEventListener('resize', fitViewport);
+    window.visualViewport?.addEventListener('resize', fitViewport);
+    window.visualViewport?.addEventListener('scroll', fitViewport);
     launch.addEventListener('click', () => {
         if (panel.open) return;
         panel.showModal();
+        fitViewport();
         refresh();
     });
-    panel.addEventListener('close', () => { rememberDetails(); status(''); launch.focus(); });
+    panel.addEventListener('close', () => { if (exclusions.open) exclusions.close(); rememberDetails(); status(''); launch.focus(); });
+    panel.addEventListener('focusout', () => {
+        if (redrawPending) setTimeout(() => refresh(), 0);
+    });
     panel.addEventListener('click', async event => {
         const control = event.target.closest('button[data-action]');
         if (!control || control.disabled) return;
         const { action, value, key, index } = control.dataset;
         if (action === 'close') { panel.close(); return; }
+        if (action === 'exclusions') { openExclusions(); return; }
         status('');
-        if (action === 'tab' || action === 'mode' || action === 'sort') {
+        if (action === 'tab' || action === 'mode') {
             if (action === 'tab') activeTab = value;
             if (action === 'mode') mode = value;
-            if (action === 'sort') sort = value;
-            refresh();
+            refresh({ force: true });
             panel.querySelector('.tr-content').scrollTop = 0;
+            if (action === 'tab') panel.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
             return;
         }
         if (action === 'clear' && !globalThis.confirm(t('Clear the plot and effect history for this chat?'))) return;
         try {
             await handle(action, { key, index: Number(index), value: action === 'move' ? Number(value) : value });
-            if (action === 'generate') { activeTab = 'Title'; refresh(); }
+            if (action === 'gender') {
+                panel.querySelector('[data-gender-summary][data-key="' + key + '"]')?.focus({ preventScroll: true });
+            }
+            if (action === 'generate') {
+                activeTab = 'Title';
+                refresh({ force: true });
+                panel.querySelector('.tr-content').scrollTop = 0;
+                panel.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+            }
         } catch (error) { report(error); }
     });
     panel.addEventListener('input', event => {
-        if (event.target.dataset.action !== 'search') return;
-        search = event.target.value;
+        const { target } = event;
+        const { action, key, index } = target.dataset;
+        if (['title', 'edit-beat', 'plot-draft'].includes(action)) {
+            void handle(action, { index: Number(index), value: target.value }).catch(report);
+            return;
+        }
+        if (target.type === 'range' && Object.hasOwn(SIZES, key)) {
+            adjustSize(key, target.value);
+            return;
+        }
+        if (action !== 'search') return;
+        search = target.value;
         // Update the catalogue in place so typing and native clear keep keyboard focus.
         const current = panel.querySelector('.tr-catalog, .tr-catalog-empty');
-        if (!current) { refresh({ focusSearch: true }); return; }
+        if (!current) return;
         const holder = document.createElement('div');
         holder.innerHTML = tagsContent(view());
         const next = holder.querySelector('.tr-catalog, .tr-catalog-empty');
         if (next) current.replaceWith(next);
-        else refresh({ focusSearch: true });
     });
     panel.addEventListener('change', async event => {
         const control = event.target;
         const { action, key, value, index } = control.dataset;
-        if (!action || action === 'search') return;
+        if (!action || ['search', 'title', 'edit-beat', 'plot-draft'].includes(action)) return;
+        if (action === 'sort') {
+            sort = control.value;
+            refresh({ force: true });
+            panel.querySelector('[data-action="sort"]')?.focus({ preventScroll: true });
+            return;
+        }
         let next = control.type === 'checkbox' ? control.checked : control.value;
-        if (action === 'filter') next = value;
-        if (action === 'cooldown') next = Math.max(0, Math.min(30, Math.round(Number(next)) || 0));
-        if (key === 'scale' || key === 'count') next = Number(next);
+        if (Object.hasOwn(SIZES, key)) next = sizeValue(key, next);
+        if (key === 'count') next = Number(next);
         try { await handle(action, { key, value: next, index: Number(index) }); }
         catch (error) { report(error); }
     });
-    panel.addEventListener('submit', async event => {
-        if (!event.target.matches('[data-custom]')) return;
-        event.preventDefault();
-        const data = Object.fromEntries(new FormData(event.target));
-        event.target.querySelector('button').disabled = true;
-        try { await handle('custom', data); }
-        catch (error) { report(error); }
-        finally {
-            const submit = panel.querySelector('[data-custom] button');
-            if (submit) submit.disabled = false;
-        }
-    });
+    const prefs = view().prefs;
+    adjustSize('scale', prefs.scale);
+    adjustSize('widgetSize', prefs.widgetSize);
     return { refresh, status };
 }
