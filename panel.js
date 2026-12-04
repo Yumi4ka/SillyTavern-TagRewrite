@@ -2,13 +2,38 @@ import { TAGS, TAG_BY_ID, TYPES, countLabel } from './catalog.js';
 import { targetsFor } from './engine.js';
 
 const RU = {
+    'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
+    'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
+    'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
+    'Wait for the current model request to finish.': 'Дождись ответа на текущий запрос.',
+    'Select at least one plot tag.': 'Выбери хотя бы один тег.',
+    'That tag is already selected for this target.': 'Этот тег уже выбран для этого участника.',
+    'Choose an image model that supports avatar references.': 'Выбери модель изображений, которая принимает аватарки как референсы.',
+    'Choose a model for the connection profile.': 'Выбери модель для этого профиля подключения.',
+    'No models returned. Check the endpoint, API type and key.': 'Список моделей пуст. Проверь адрес API, тип подключения и ключ.',
+    'The image API did not return an inline image.': 'Сервис не прислал изображение.',
+    'Connect the cover API and select a model in Extensions → NHent AI.': 'Открой «Расширения → NHent AI», подключи API обложек и выбери модель.',
+    'The tag selection changed. Generate a new plot with the current selection.': 'Пока модель отвечала, сюжет или теги изменились. Можно запустить генерацию ещё раз.',
     'Connect': 'Подключить', 'Connected': 'Подключено', 'Connecting…': 'Подключаю…', 'Select a model': 'Выбрать модель',
     'Model': 'Модель', 'API type': 'Тип API', 'Illustration style': 'Стиль иллюстрации',
     'This image key is saved on this device.': 'Ключ этого API сохраняется на этом устройстве.',
-    'In random pool': 'В случайном выборе', 'Excluded by type or subtype': 'Отключено типом или подвидом',
+    'In random pool': 'Доступно тегов', 'Excluded by type or subtype': 'Отключено типом или подвидом',
     'Reset exclusions': 'Сбросить исключения', 'Character can use the app': 'Персонаж может пользоваться приложением',
     'Exclusions': 'Исключения', 'Exclude from random rolls': 'Исключить из случайного выбора', 'Done': 'Готово',
-    'Roll': 'Подобрать',
+    'Roll': 'Подобрать теги',
+    'This tag cannot be used with the current target.': 'Этот тег нельзя применить к выбранному участнику.',
+    'Unknown tag.': 'Такого тега нет в каталоге.',
+    'Invalid device selection or value.': 'Персонаж отправил команду с неверным значением.',
+    'Open the app first.': 'Сначала персонажу нужно открыть сайт.',
+    'A connection is already in progress.': 'Подключение уже выполняется.',
+    'That rewrite is already selected.': 'Этот эффект уже выбран.',
+    'Participant genders have not been set.': 'Укажи пол участников в настройках.',
+    'A penetration tag conflicts with the active or selected no penetration tag.': 'Этот набор несовместим с тегом «no penetration».',
+    'Check the locked tags. Keep at most one locked tag from each compatible type.': 'Для случайного выбора можно закрепить только один совместимый тег каждого типа.',
+    'Enter the key for this image endpoint.': 'Введи ключ API для генерации обложек.',
+    'Enter the API key for this endpoint.': 'Введи ключ API для этого адреса.',
+    'Could not save the API key.': 'Не удалось сохранить ключ API.',
+    'Enable NHent AI in Settings.': 'Включи NHent AI в настройках расширений.',
     'Plot API': 'API сюжета', 'Cover API': 'API обложки', 'Widget': 'Виджет',
     'Reset positions': 'Сбросить положение',
     'Custom image model (Chat Completions)': 'Своя модель изображений (Chat Completions)',
@@ -16,25 +41,25 @@ const RU = {
     'Write a plot for this chat…': 'Напиши сюжет для этого чата…', 'Apply plot': 'Применить сюжет',
     'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'До следующего тега', 'Replies left': 'Осталось ответов',
     'Stopped': 'Остановлен',
-    'Restore reality': 'Вернуть реальность', 'All rewrites stopped.': 'Действие магии прекращено.',
+    'Restore reality': 'Снять все эффекты', 'All rewrites stopped.': 'Действие магии прекращено.',
     'Shared across chats. Leave empty to use the current scene.': 'Для всех чатов. Оставь пустым, чтобы взять за основу текущую сцену.',
     'Character can use or cancel tags': 'Персонаж может применять и отменять теги',
-    'Interface': 'Интерфейс', 'Story': 'История', 'Connections': 'Подключения',
-    'Title': 'Титул', 'Tags': 'Теги', 'Settings': 'Настройки', 'Close': 'Закрыть',
+    'Interface': 'Интерфейс', 'Story': 'Сюжет', 'Connections': 'Подключения',
+    'Title': 'Карточка', 'Tags': 'Теги', 'Settings': 'Настройки', 'Close': 'Закрыть',
     'New Chat': 'Новый чат', 'Open a chat to start.': 'Открой чат, чтобы начать.',
     'Cover': 'Обложка', 'Generate cover': 'Создать обложку', 'Generating cover…': 'Создаю обложку…',
     'Cover prompt': 'Описание обложки', 'Use the current scene': 'По текущей сцене',
     'Use avatar': 'Вернуть аватар', 'Cover ready.': 'Обложка готова.',
     'Cover generator': 'Генератор обложки', 'Tavern Image Generation': 'Генератор SillyTavern',
-    'Characters': 'Персонажи', 'Pages': 'Страницы', 'Uploaded': 'Загружено',
+    'Characters': 'Персонажи', 'Pages': 'Сообщений', 'Uploaded': 'Начало чата',
     'Add tags': 'Добавить теги', 'Plot': 'Сюжет', 'Active rewrites': 'Активные изменения',
     'Next': 'Далее', 'Skip': 'Пропустить', 'End effect': 'Снять эффект',
-    'Character': 'Персонаж', 'User': 'Персона', 'Both': 'Оба', 'Scene': 'Сцена',
+    'Character': 'Персонаж', 'User': 'Игрок', 'Both': 'Оба', 'Scene': 'Сцена',
     'Manual': 'Вручную', 'Random': 'Случайно', 'Solo': 'Соло', 'Duo': 'Вдвоём',
-    'Search tags': 'Найти тег', 'Sort tags': 'Порядок тегов', 'Popular': 'Популярные', 'Types': 'Типы', 'Subtypes': 'Подвиды',
+    'Search tags': 'Найти тег', 'Sort tags': 'Порядок тегов', 'Popular': 'По популярности', 'Types': 'Типы', 'Subtypes': 'Подкатегории',
     'Reroll Tags': 'Перебросить теги', 'Random tags': 'Количество тегов', 'Individual tags': 'Отдельные теги',
     'No tags match.': 'Теги не найдены.', 'No plot yet.': 'Сюжет ещё не создан.',
-    'Selected tags': 'Выбранные теги',
+    'Selected tags': 'Выбрано',
     'Generate Plot': 'Создать сюжет', 'Regenerate Plot': 'Пересоздать сюжет',
     'Writing plot…': 'Пишу сюжет…', 'Naming chat…': 'Придумываю название…', 'Retry title': 'Повторить запрос названия',
     'Move earlier': 'Передвинуть выше', 'Move later': 'Передвинуть ниже',
@@ -50,7 +75,7 @@ const RU = {
     'Character can use tags': 'Персонаж может применять теги',
     'Clear effect history': 'Очистить историю эффектов',
     'Clear the plot and effect history for this chat?': 'Удалить сюжет и историю эффектов этого чата?',
-    'Clothing': 'Одежда', 'Appearance': 'Внешность', 'Body': 'Тело', 'Mind': 'Менталка',
+    'Clothing': 'Одежда', 'Appearance': 'Внешность', 'Body': 'Тело', 'Mind': 'Психика',
     'Desires': 'Желания', 'Dynamics': 'Динамика', 'Entities': 'Существа',
     'Uniforms': 'Униформа', 'Wardrobe': 'Наряды', 'Accessories': 'Аксессуары', 'Style': 'Стиль',
     'Hair': 'Волосы', 'Perception': 'Восприятие', 'Anatomy': 'Анатомия', 'Transformations': 'Превращения',
@@ -72,6 +97,22 @@ const SIZES = {
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
+
+function translateText(key, locale) {
+    if (locale !== 'ru') return key;
+    if (RU[key]) return RU[key];
+    const gender = /^Set gender for (.+) in Settings\.$/.exec(key);
+    if (gender) return 'Открой настройки и укажи пол для «' + gender[1] + '».';
+    const available = /^(\d+) eligible types\./.exec(key);
+    if (available) return 'Доступно категорий: ' + available[1] + '. Включи ещё категории или уменьши число тегов.';
+    const target = /^Check the target for (.+)\.$/.exec(key);
+    if (target) return 'Проверь, к кому применяется тег «' + target[1] + '».';
+    const avatar = /^Could not load the avatar for (.+)\.$/.exec(key);
+    if (avatar) return 'Не удалось загрузить аватар «' + avatar[1] + '».';
+    const incompatible = /^(.+) needs a (female|male) target or an earlier gender rewrite\.$/.exec(key);
+    if (incompatible) return 'Тег «' + incompatible[1] + '» требует ' + (incompatible[2] === 'female' ? 'женского' : 'мужского') + ' пола. Можно поставить смену пола раньше этого тега.';
+    return key;
+}
 
 function option(value, text, selected) {
     return '<option value="' + escape(value) + '"' + (selected === value ? ' selected' : '') + '>' + escape(text) + '</option>';
@@ -99,6 +140,8 @@ function icon(name) {
         Cover: 'M3 4h14v12H3Zm0 10 5-5 3 3 2-2 4 4M13 7h.01',
         Plot: 'M4 3h12v14H4Zm3 4h6m-6 3h6m-6 3h4',
         Exclusions: 'M3 5h14M5 10h10m-7 5h4',
+        Lock: 'M6 9V7a4 4 0 0 1 8 0v2M4 9h12v8H4Z',
+        Unlock: 'M6 9V7a4 4 0 0 1 7.5-2M4 9h12v8H4Z',
         Search: 'M14 9a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-1.6 3.6L17 17',
     };
     return '<svg class="tr-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[name] + '"/></svg>';
@@ -155,7 +198,7 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
     root.querySelector('[data-label="Reset positions"]').addEventListener('click', resetPositions);
     let locale;
     let profileOptions;
-    const translate = key => locale === 'ru' ? RU[key] ?? key : key;
+    const translate = key => translateText(key, locale);
 
     const enabled = root.querySelector('[name="enabled"]');
     let busy = false;
@@ -241,7 +284,7 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
                 if (target.name === 'profileId') plotForm.querySelector('[role="status"]').textContent = '';
             } else return;
             sync(view());
-        } catch (error) { (form ?? plotForm).querySelector('[role="status"]').textContent = error.message; }
+        } catch (error) { (form ?? plotForm).querySelector('[role="status"]').textContent = translate(error.message); }
     });
     root.addEventListener('input', ({ target }) => {
         if (target === sizeSlider) {
@@ -273,7 +316,7 @@ function mountConnectionDrawer(view, handle, resizeWidget, resetPositions) {
             fields.apiKey.value = '';
             if (mode !== 'profile') fields.endpoint.value = (mode === 'image' ? view().prefs.imageConnection : view().prefs).endpoint;
             status.textContent = translate('Connected');
-        } catch (error) { status.textContent = error.message; }
+        } catch (error) { status.textContent = translate(error.message); }
         finally {
             busy = false;
             controls.connection.disabled = imageControls.apiType.disabled = false;
@@ -376,14 +419,13 @@ export function mountPanel({ view, handle, report }) {
     let activeTab = 'Title';
     let mode = 'Manual';
     let sort = 'Popular';
-    let search = '';
     let plotOpen = false;
     let selectionOpen = false;
     let redrawPending = false;
     let feedback = '';
     let failed = false;
     let locale = 'en';
-    const t = key => locale === 'ru' ? RU[key] ?? key : key;
+    const t = key => translateText(key, locale);
 
     function adjustSize(key, value) {
         const size = sizeValue(key, value);
@@ -409,19 +451,15 @@ export function mountPanel({ view, handle, report }) {
             + '<span aria-hidden="true">✎</span></label>';
         const titleStatus = titleBusy ? '<small>' + t('Naming chat…') + '</small>'
             : state.titleStatus === 'failed' ? button(t('Retry title'), 'retry-title') : '';
-        const tags = state.selected.map(item => TAG_BY_ID.get(item.id)).filter(Boolean);
-        const selected = tags.map(tag => '<span class="tr-pill tr-pill-static">' + pillContent(tag) + '</span>').join('');
+        const selected = Object.entries(ROLES).flatMap(([target, role]) => {
+            const tags = state.selected.filter(item => item.target === target).map(item => TAG_BY_ID.get(item.id)).filter(Boolean);
+            if (!tags.length) return [];
+            const name = state.subjects[target]?.name || t(role);
+            return '<div class="tr-target-tags"><strong>' + escape(name) + '</strong>'
+                + tags.map(tag => '<span class="tr-pill tr-pill-static">' + pillContent(tag) + '</span>').join('') + '</div>';
+        }).join('');
         const cover = data.coverUrl ? '<img class="tr-cover" src="' + escape(data.coverUrl) + '" alt="">' : '';
         const plan = state.plan;
-        const applied = new Set(history.events.filter(event => event.planId === plan?.id).map(event => event.index));
-        const plot = plan ? plan.beats.map((beat, index) => {
-            const label = TAG_BY_ID.get(beat.id)?.label ?? '';
-            const stateSymbol = applied.has(index) ? '✓ ' : plan.skipped.includes(index) ? '⊘ ' : '';
-            return field(stateSymbol + (index + 1) + '. ' + label + ' · ' + t(ROLES[beat.target]),
-                '<textarea data-action="edit-beat" data-index="' + index + '" maxlength="1600" rows="3">'
-                + escape(beat.text) + '</textarea>' + (beat.trigger ? '<small>' + escape(beat.trigger) + '</small>' : '')
-                + (beat.cooldown ? '<small>' + t('Cooldown') + ' · ' + beat.cooldown + '</small>' : ''));
-        }).join('') : '';
         const hasEffects = active.length || clock || pending || data.canStop;
         return [
             '<section class="tr-title-card"><div class="tr-title-hero">' + cover + '<div class="tr-titleline">'
@@ -448,8 +486,8 @@ export function mountPanel({ view, handle, report }) {
             hasEffects ? '</div>' : '',
             '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
                 + (plan?.cancelled ? ' · ' + t('Stopped') : '') + '</summary>'
-                + field(t('Your plot'), '<textarea data-action="plot-draft" rows="4" maxlength="8000" placeholder="' + t('Write a plot for this chat…') + '">' + escape(state.plotDraft ?? '') + '</textarea>')
-                + button(t('Apply plot'), 'apply-plot', '', 'tr-accent') + plot + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
+                + '<textarea class="tr-story-text" data-action="plot-draft" rows="6" aria-label="' + t('Plot') + '" placeholder="' + t('Write a plot for this chat…') + '">' + escape(state.plotDraft ?? '') + '</textarea>'
+                + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
                     'data-value="reuse"' + (plotBusy ? ' disabled' : '')) : '') + '</details>',
         ].join('');
     }
@@ -471,15 +509,15 @@ export function mountPanel({ view, handle, report }) {
 
     function renderExclusions() {
         const { filters } = view().prefs;
-        const searchField = exclusions.querySelector('input[type="search"]');
-        searchField.parentElement.hidden = scope !== 'tags';
-        const query = searchField.value.trim().toLowerCase();
+        const sortBar = exclusions.querySelector('.tr-sort-bar');
+        sortBar.hidden = scope !== 'tags';
+        sortBar.innerHTML = sortButtons();
         const choice = (value, content, inherited = false) => '<button type="button" class="tr-pill" data-filter="' + escape(value)
             + '" aria-pressed="' + !(inherited || filters[scope].includes(value)) + '"'
             + (inherited ? ' disabled title="' + t('Excluded by type or subtype') + '"' : '') + '>' + content + '</button>';
         let rows;
         if (scope === 'tags') {
-            rows = rollTags.filter(tag => tag.label.includes(query)).map(tag =>
+            rows = sortedTags(rollTags).map(tag =>
                 choice(tag.id, pillContent(tag), filters.types.includes(tag.type) || filters.subtypes.includes(tag.type + '/' + tag.subtype))).join('');
         } else if (scope === 'types') {
             rows = TYPES.map(type => choice(type, '<span>' + escape(t(type)) + '</span>')).join('');
@@ -504,7 +542,7 @@ export function mountPanel({ view, handle, report }) {
             + '<button type="button" class="tr-done">' + t('Done') + '</button></header>'
             + '<div class="tr-exclusion-scopes">' + Object.entries(scopes).map(([key, label]) =>
                 '<button type="button" data-scope="' + key + '">' + t(label) + '</button>').join('') + '</div>'
-            + '<label class="tr-search">' + icon('Search') + '<input type="search" placeholder="' + t('Search tags') + '" aria-label="' + t('Search tags') + '"></label>'
+            + '<div class="tr-sort-bar"></div>'
             + '<div class="tr-exclusion-list"></div><footer><button type="button" class="tr-reset-filters">' + t('Reset exclusions') + '</button><span>' + t('In random pool') + '</span><output aria-label="' + t('In random pool') + '"></output></footer>';
         renderExclusions();
         exclusions.showModal();
@@ -516,6 +554,8 @@ export function mountPanel({ view, handle, report }) {
             catch (error) { report(error); }
             return;
         }
+        const sortChoice = event.target.closest('[data-action="sort"]');
+        if (sortChoice) { sort = sortChoice.dataset.value; renderExclusions(); return; }
         const tag = event.target.closest('[data-filter]');
         if (tag && !tag.disabled) {
             const key = scope;
@@ -534,36 +574,36 @@ export function mountPanel({ view, handle, report }) {
         renderExclusions();
         exclusions.querySelector('.tr-exclusion-list').scrollTop = 0;
     });
-    exclusions.addEventListener('input', event => {
-        if (event.target.type === 'search') renderExclusions();
-    });
-    exclusions.addEventListener('close', () => panel.querySelector('[data-action="exclusions"]')?.focus({ preventScroll: true }));
+    exclusions.addEventListener('close', () => { refresh({ force:true }); panel.querySelector('[data-action="exclusions"]')?.focus({ preventScroll:true }); });
+
+    function sortButtons() {
+        return ['Popular','A–Z'].map(value => button(t(value), 'sort', 'data-value="' + value + '" aria-pressed="' + (sort === value) + '"')).join('');
+    }
+    function sortedTags(tags) {
+        return [...tags].sort((a,b) => (sort === 'Popular' ? (b.count ?? -1) - (a.count ?? -1) : 0) || a.label.localeCompare(b.label, 'en'));
+    }
 
     function tagsContent(data) {
         const { state, prefs, genders } = data;
         const solo = ['','char','user'].map(role => option(role, role ? t('Solo') + ' · ' + t(ROLES[role]) : t('Duo'), state.solo)).join('');
-        const random = mode === 'Random' ? '<div class="tr-toolbar tr-roll-tools"><select data-action="preference" data-key="count" aria-label="' + t('Random tags') + '">'
-            + [3, 4, 5, 6, 7].map(count => option(String(count), count + (locale === 'ru' ? (count < 5 ? ' тега' : ' тегов') : ' tags'), String(prefs.count))).join('')
-            + '</select>' + button(t('Roll'), 'random', '', 'tr-accent')
-            + button(t('Exclusions'), 'exclusions', 'aria-haspopup="dialog"') + '</div>' : '';
+        const random = mode === 'Random' ? '<div class="tr-toolbar tr-roll-tools"><div class="tr-stepper" role="group" aria-label="' + t('Random tags') + '">'
+            + button('−', 'count', 'data-value="-1" aria-label="' + t('Fewer tags') + '"' + (prefs.count <= 3 ? ' disabled' : ''))
+            + '<output>' + Number(prefs.count) + '</output>'
+            + button('+', 'count', 'data-value="1" aria-label="' + t('More tags') + '"' + (prefs.count >= 7 ? ' disabled' : '')) + '</div>'
+            + button(t('Roll'), 'random', '', 'tr-accent') + button(t('Exclusions'), 'exclusions', 'aria-haspopup="dialog"') + '</div>' : '';
         const list = state.selected.map((item, index) => {
             const tag = TAG_BY_ID.get(item.id);
             if (!tag) return '';
-            const targets = targetsFor(tag, state, genders, false)
-                .map(target => option(target, t(ROLES[target]), item.target)).join('');
             const attrs = 'data-index="' + index + '" ';
-            return '<li><div class="tr-selection-main"><span>' + escape(tag.label) + '</span><select data-action="target" aria-label="'
-                + t('Characters') + '" ' + attrs + '>' + targets + '</select>'
-                + '</div><div class="tr-selection-controls">'
-                + button('↑', 'move', attrs + 'data-value="-1" aria-label="' + t('Move earlier') + '"' + (index ? '' : ' disabled'))
-                + button('↓', 'move', attrs + 'data-value="1" aria-label="' + t('Move later') + '"' + (index < state.selected.length - 1 ? '' : ' disabled'))
-                + button(item.locked ? '🔒' : '◇', 'lock', attrs + 'aria-label="' + t(item.locked ? 'Unlock tag' : 'Lock tag')
-                    + '" aria-pressed="' + Boolean(item.locked) + '"')
-                + button('×', 'remove', attrs + 'aria-label="' + t('Remove tag') + '"') + '</div></li>';
+            const choices = targetsFor(tag, state, genders, false);
+            const name = target => state.subjects[target]?.name || t(ROLES[target]);
+            const target = choices.length > 1 ? '<select data-action="target" ' + attrs + 'aria-label="' + escape(tag.label + ' · ' + t('Characters')) + '">'
+                + choices.map(role => option(role, name(role), item.target)).join('') + '</select>' : '<small>' + escape(name(item.target)) + '</small>';
+            return '<li><span class="tr-tag-name" title="' + escape(tag.label) + '">' + escape(tag.label) + '</span>' + target
+                + button(icon(item.locked ? 'Lock' : 'Unlock'), 'lock', attrs + 'aria-label="' + t(item.locked ? 'Unlock tag' : 'Lock tag') + '" aria-pressed="' + Boolean(item.locked) + '"')
+                + button('×', 'remove', attrs + 'aria-label="' + t('Remove tag') + '"') + '</li>';
         }).join('');
-        const matched = TAGS.filter(tag => tag.label.includes(search.trim().toLowerCase())).sort(sort === 'Popular'
-            ? (a, b) => (b.count ?? -1) - (a.count ?? -1) || a.label.localeCompare(b.label)
-            : (a, b) => a.label.localeCompare(b.label));
+        const matched = sortedTags(TAGS);
         const catalogue = matched.map(tag => pill(tag, 'add',
             (targetsFor(tag, state, genders, false).length ? '' : 'disabled ') + 'aria-pressed="'
             + state.selected.some(item => item.id === tag.id) + '"')).join('');
@@ -573,10 +613,7 @@ export function mountPanel({ view, handle, report }) {
             + random + (list ? '<details class="tr-selection" data-disclosure="selection"' + (selectionOpen ? ' open' : '') + '>'
                 + '<summary>' + t('Selected tags') + ' <span class="tr-num">' + state.selected.length + '</span></summary>'
                 + '<ol class="tr-selected">' + list + '</ol></details>' : '')
-            + '<div class="tr-toolbar tr-catalog-tools"><label class="tr-search">' + icon('Search') + '<input type="search" data-action="search" value="' + escape(search)
-            + '" aria-label="' + t('Search tags') + '" placeholder="' + t('Search tags') + '"></label>'
-            + '<select class="tr-sort" aria-label="' + t('Sort tags') + '" data-action="sort">'
-            + ['Popular', 'A–Z'].map(item => option(item, t(item), sort)).join('') + '</select></div>'
+            + '<div class="tr-sort-bar" role="group" aria-label="' + t('Sort tags') + '">' + sortButtons() + '</div>'
             + (catalogue ? '<div class="tr-catalog">' + catalogue + '</div>' : '<p class="tr-muted tr-catalog-empty">' + t('No tags match.') + '</p>');
     }
 
@@ -659,7 +696,8 @@ export function mountPanel({ view, handle, report }) {
         const action = activeTab === 'Tags' && data.state
             ? '<div class="tr-dock-action">' + button(data.plotBusy ? t('Writing plot…')
                 : t('Generate Plot') + '<span class="tr-dock-count" aria-hidden="true">' + data.state.selected.length + '</span>',
-                'generate', !data.state.selected.length || data.plotBusy || data.titleBusy ? 'disabled' : '', 'tr-accent') + '</div>'
+                'generate', !data.state.selected.length || data.plotBusy || data.titleBusy ? 'disabled' : '', 'tr-accent') + (data.state.selected.some(item => item.rolled && !item.locked)
+                    ? button(t('Reset roll'), 'clear-roll', '', 'tr-clear-roll') : '') + '</div>'
             : '';
         panel.innerHTML = '<header class="tr-header"><div class="tr-brandbar"><span class="tr-brand"><span class="tr-mark" aria-hidden="true">N</span>NHent <span>AI</span></span>'
             + button('×', 'close', 'aria-label="' + t('Close') + '"', 'tr-close') + '</div><nav role="tablist">' + tabs + '</nav></header>'
@@ -680,6 +718,7 @@ export function mountPanel({ view, handle, report }) {
     function status(message, error = false) {
         feedback = message;
         failed = error;
+        if (error && !panel.open) globalThis.toastr?.error(t(message));
         setStatusText();
     }
 
@@ -713,6 +752,8 @@ export function mountPanel({ view, handle, report }) {
         if (!control || control.disabled) return;
         const { action, value, key, index } = control.dataset;
         if (action === 'close') { panel.close(); return; }
+        if (action === 'sort') { sort = value; refresh({ force:true }); return; }
+        if (action === 'count') { await handle('preference', {key:'count', value:Math.max(3, Math.min(7, Number(view().prefs.count) + Number(value)))}); return; }
         if (action === 'exclusions') { openExclusions(); return; }
         status('');
         if (action === 'tab' || action === 'mode') {
@@ -732,8 +773,8 @@ export function mountPanel({ view, handle, report }) {
             if (action === 'generate') {
                 activeTab = 'Title';
                 refresh({ force: true });
-                panel.querySelector('.tr-content').scrollTop = 0;
-                panel.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+                const plot = panel.querySelector('.tr-plot');
+                if (plot) { plot.open = true; plot.scrollIntoView({ block: 'nearest' }); }
             }
         } catch (error) { report(error); }
     });
@@ -748,26 +789,11 @@ export function mountPanel({ view, handle, report }) {
             adjustSize(key, target.value);
             return;
         }
-        if (action !== 'search') return;
-        search = target.value;
-        // Update the catalogue in place so typing and native clear keep keyboard focus.
-        const current = panel.querySelector('.tr-catalog, .tr-catalog-empty');
-        if (!current) return;
-        const holder = document.createElement('div');
-        holder.innerHTML = tagsContent(view());
-        const next = holder.querySelector('.tr-catalog, .tr-catalog-empty');
-        if (next) current.replaceWith(next);
     });
     panel.addEventListener('change', async event => {
         const control = event.target;
         const { action, key, value, index } = control.dataset;
         if (!action || ['search', 'title', 'edit-beat', 'plot-draft'].includes(action)) return;
-        if (action === 'sort') {
-            sort = control.value;
-            refresh({ force: true });
-            panel.querySelector('[data-action="sort"]')?.focus({ preventScroll: true });
-            return;
-        }
         let next = control.type === 'checkbox' ? control.checked : control.value;
         if (Object.hasOwn(SIZES, key)) next = sizeValue(key, next);
         if (key === 'count') next = Number(next);

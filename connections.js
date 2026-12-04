@@ -3,7 +3,7 @@ import { proxies } from '/scripts/openai.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
 import { readSecretState, SECRET_KEYS } from '/scripts/secrets.js';
 import { localforage } from '/lib.js';
-import { getBase64Async } from '/scripts/utils.js';
+import { convertImageFile, getBase64Async } from '/scripts/utils.js';
 
 async function post(route, body) {
     const res = await fetch('/api/' + route, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
@@ -52,9 +52,9 @@ async function deviceKey(config) {
 
 async function direct(url, key, type, body) {
     const headers = type === 'gemini' ? { 'x-goog-api-key': key } : { Authorization: 'Bearer ' + key };
-    if (body) headers['Content-Type'] = 'application/json';
+    if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
     const response = await fetch(url, { method: body ? 'POST' : 'GET', headers, redirect: 'error', credentials: 'omit',
-        referrerPolicy: 'no-referrer', body: body && JSON.stringify(body) });
+        referrerPolicy: 'no-referrer', body: body instanceof FormData ? body : body && JSON.stringify(body) });
     if (!response.ok) throw new Error('Image API returned HTTP ' + response.status + '.');
     return response.json();
 }
@@ -109,23 +109,52 @@ export async function connectEndpoint(old, input, image) {
     return config;
 }
 
-export async function renderCover(config, spec, style) {
-    const prompt = [style, spec.prompt].filter(Boolean).join('\n\n');
+// Avatars belong to the subjects pinned to this chat, even if the active persona changes later.
+export async function coverReferences(state) {
+    const roles = state.solo ? [state.solo] : ['char', 'user'];
+    const refs = await Promise.all(roles.map(async role => {
+        const subject = state.subjects[role];
+        const file = subject?.avatar || subject?.id?.split(':').slice(1).join(':');
+        if (!file || file === 'none' || !/\.(?:png|jpe?g|webp|gif|avif)$/i.test(file) || /[/\\]/.test(file)) return null;
+        const folder = role === 'char' ? '/characters/' : '/User%20Avatars/';
+        const response = await fetch(folder + encodeURIComponent(file), { credentials: 'same-origin' });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error('Could not load the avatar for ' + subject.name + '.');
+        const blob = await response.blob();
+        if (!blob.type.startsWith('image/')) return null;
+        // Tavern character PNGs may contain the entire character card in their metadata.
+        const image = await convertImageFile(new File([blob], file.replace(/\.[^.]+$/, '.png'), { type:blob.type }), 'image/png');
+        return { name: subject.name, file:image.name, blob:image, dataUrl:await getBase64Async(image) };
+    }));
+    return refs.filter(Boolean);
+}
+
+export async function renderCover(config, spec, style, refs = []) {
+    const legend = refs.map((r, i) => 'Reference ' + (i + 1) + ': ' + r.name).join('. ');
+    const prompt = [style, spec.prompt, legend && legend + '. Preserve their appearance if depicted.'];
+    const description = prompt.filter(Boolean).join('\n\n');
     if (config.type === 'gemini') {
         const result = await direct(config.endpoint + '/models/' + encodeURIComponent(config.model) + ':generateContent', await deviceKey(config), 'gemini',
-            { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['TEXT','IMAGE'],
+            { contents: [{ parts: [{ text: description }, ...refs.map(r => ({ inlineData: { mimeType:r.blob.type, data:r.dataUrl.split(',')[1] } }))] }], generationConfig: { responseModalities: ['TEXT','IMAGE'],
                 imageConfig: { aspectRatio: spec.ratio, ...(/^gemini-2\.5-flash-image/.test(config.model) ? {} : { imageSize: spec.size }) } } });
         const part = result.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData;
         if (part) return 'data:' + part.mimeType + ';base64,' + part.data;
     } else if (config.type === 'images') {
         const [w,h] = spec.ratio.split(':').map(Number);
         const size = w === h ? '1024x1024' : w < h ? '1024x1536' : '1536x1024';
-        const payload = { model: config.model, prompt, size, n: 1 };
+        const payload = { model: config.model, prompt: description, size, n: 1 };
         if (/^dall-e-/.test(config.model)) {
             payload.response_format = 'b64_json';
             payload.size = /^dall-e-2/.test(config.model) || w === h ? '1024x1024' : w < h ? '1024x1792' : '1792x1024';
         }
-        const result = await direct(config.endpoint + '/images/generations', await deviceKey(config), 'images', payload);
+        let body = payload;
+        if (refs.length) {
+            if (/^dall-e-3/.test(config.model) || /^dall-e-2/.test(config.model) && refs.length > 1) throw new Error('Choose an image model that supports avatar references.');
+            body = new FormData();
+            for (const [key, value] of Object.entries(payload)) body.append(key, String(value));
+            for (const ref of refs) body.append(refs.length > 1 ? 'image[]' : 'image', ref.blob, ref.file);
+        }
+        const result = await direct(config.endpoint + (refs.length ? '/images/edits' : '/images/generations'), await deviceKey(config), 'images', body);
         const item = result.data?.[0];
         if (item?.b64_json) return 'data:image/png;base64,' + item.b64_json;
         if (item?.url) {
@@ -137,7 +166,7 @@ export async function renderCover(config, spec, style) {
         }
     } else {
         const result = await ChatCompletionService.sendRequest({ chat_completion_source: 'custom', custom_url: config.endpoint, secret_id: config.secretId,
-            model: config.model, stream: false, messages: [{ role:'user', content:prompt }],
+            model: config.model, stream: false, messages: [{ role:'user', content:refs.length ? [{type:'text', text:description}, ...refs.map(r => ({type:'image_url', image_url:{url:r.dataUrl}}))] : description }],
             custom_include_body: JSON.stringify({ modalities:['text','image'], image_config:{aspect_ratio:spec.ratio,image_size:spec.size} }) }, false);
         const message = result.choices?.[0]?.message;
         const parts = [...(message?.images ?? []), ...(Array.isArray(message?.content) ? message.content : [])];

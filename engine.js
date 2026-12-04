@@ -75,7 +75,7 @@ export function randomSelection(state, genders, filters, count, random = Math.ra
         const index = Math.floor(random() * availableTypes.length);
         const [type] = availableTypes.splice(index, 1);
         const { tag, targets } = pick(pool.get(type), random);
-        selected.push({ id: tag.id, target: pick(targets, random), locked: false });
+        selected.push({ id: tag.id, target: pick(targets, random), locked: false, rolled: true });
     }
 
     for (const item of locked) {
@@ -106,25 +106,22 @@ function cleanOutput(output) {
 }
 
 export function readBeats(output, input) {
-    const clean = cleanOutput(output);
-    const start = clean.indexOf('{');
-    const end = clean.lastIndexOf('}');
-    if (start < 0 || end < start) throw new Error('The model did not return a plot object.');
-    const parsed = JSON.parse(clean.slice(start, end + 1));
-    if (!Array.isArray(parsed.beats) || parsed.beats.length !== input.length) {
-        throw new Error('The model returned the wrong number of plot beats.');
-    }
+    const invalid = () => new Error('The model returned an invalid plot format.');
+    let parsed;
+    try { parsed = JSON.parse(String(output).trim()); } catch { throw invalid(); }
+    const unacceptable = /<\/?(?:think|thinking|reasoning|analysis)\b|^(?:as an ai\b|(?:i['’]m sorry[, .!]*(?:but )?)?i (?:cannot|can['’]t|am unable to) (?:assist|help|comply|generate|write|provide|fulfill)|(?:извините[, .!]*(?:но )?)?я не могу (?:помочь|выполнить (?:этот|ваш) запрос|создать такой|написать такой)|(?:analysis|reasoning|chain of thought)\s*:)/i;
+    if (!Array.isArray(parsed?.beats) || parsed.beats.length !== input.length || Object.keys(parsed).some(k => k !== 'beats')) throw invalid();
     return input.map((item, index) => {
         const raw = parsed.beats[index];
-        if (raw?.slot !== index + 1 || typeof raw.text !== 'string' || !raw.text.trim()) {
-            throw new Error('A plot beat is missing or out of order.');
-        }
+        if (raw?.slot !== index + 1 || typeof raw.text !== 'string' || !raw.text.trim()
+            || unacceptable.test(raw.text.trim()) || (raw.trigger != null && typeof raw.trigger !== 'string')
+            || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','text','trigger','cooldown'].includes(k))) throw invalid();
         const tag = TAG_BY_ID.get(item.id);
         if (!Number.isInteger(raw.cooldown) || raw.cooldown < 5 || raw.cooldown > 30) {
-            throw new Error('Each plot beat needs a cooldown from 5 to 30 replies. Try generating the plot again.');
+            throw invalid();
         }
-        return { ...item, text: raw.text.trim().slice(0, 1600), cooldown: raw.cooldown,
-            trigger: tag.conditional ? String(raw.trigger ?? '').trim().slice(0, 320) : '' };
+        return { ...item, text: raw.text.trim(), cooldown: raw.cooldown,
+            trigger: tag.conditional ? String(raw.trigger ?? '').trim() : '' };
     });
 }
 

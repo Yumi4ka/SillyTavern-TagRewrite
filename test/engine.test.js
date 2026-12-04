@@ -64,11 +64,11 @@ test('chat title and plot output honor the word cap and slot order', () => {
     const beats = readBeats('{"beats":[{"slot":1,"text":"First","trigger":"ignore","cooldown":5},{"slot":2,"text":"Second","trigger":"later","cooldown":30}]}', input);
     assert.deepEqual(beats.map(beat => beat.cooldown), [5, 30]);
     for (const cooldown of [4, 31, 5.5, null]) {
-        assert.throws(() => readBeats(JSON.stringify({ beats: [{ slot: 1, text: 'First', cooldown }] }), input.slice(0, 1)), /5 to 30/);
+        assert.throws(() => readBeats(JSON.stringify({ beats: [{ slot: 1, text: 'First', cooldown }] }), input.slice(0, 1)), /invalid plot format/);
     }
     assert.equal(beats[0].trigger, '');
     assert.equal(beats[1].trigger, 'later');
-    assert.throws(() => readBeats('{"beats":[{"slot":2,"text":"First"},{"slot":1,"text":"Second"}]}', input), /out of order/);
+    assert.throws(() => readBeats('{"beats":[{"slot":2,"text":"First"},{"slot":1,"text":"Second"}]}', input), /invalid plot format/);
 });
 
 test('effects follow the active swipe and cooldown counts completed replies', () => {

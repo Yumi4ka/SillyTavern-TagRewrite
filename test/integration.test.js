@@ -32,15 +32,16 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             'export const eventSource = { on: (event, fn) => f.listeners.set(event, fn) };',
             'export const event_types = f.events;',
             'export const extension_prompt_types = { IN_CHAT: 1 }, extension_prompt_roles = { SYSTEM: 0 };',
-            'export const generateRaw = request => f.generate(request);',
+            'export const generateRaw = request => f.generate(request), generateRawData = request => f.generate(request), extractMessageFromData = data => typeof data === "string" ? data : data.choices?.[0]?.message?.content;',
             'export const getRequestHeaders = () => ({}), saveChatDebounced = () => {}, saveSettingsDebounced = () => {}, updateMessageBlock = () => {};',
         ].join('\n'),
+        '/scripts/tokenizers.js': 'export const getTokenCountAsync = text => Math.ceil(text.length / 4);',
         '/lib.js': 'export const localforage = { createInstance: () => { const m = new Map(); return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k)}; } };',
         '/scripts/openai.js': 'export const proxies = [];',
         '/scripts/personas.js': 'export const user_avatar = "ari.png";',
         '/scripts/custom-request.js': 'export const ChatCompletionService = { sendRequest: (...args) => globalThis.tagRewriteFixture.imageRequest(...args) };',
         '/scripts/secrets.js': 'export const SECRET_KEYS = {CUSTOM:"custom"}, secret_state = globalThis.tagRewriteFixture.secrets, readSecretState = () => {};',
-        '/scripts/utils.js': 'export const getBase64Async = () => Promise.resolve(\"data:image/png;base64,AAAA\"); export const timestampToMoment = value => ({isValid: () => true, toISOString: () => value}); export const saveBase64AsFile = () => "/user/images/test-cover.png";',
+        '/scripts/utils.js': 'export const convertImageFile = async file => file; export const getBase64Async = async file => "data:image/png;base64," + Buffer.from(await file.arrayBuffer()).toString("base64"); export const timestampToMoment = value => ({isValid: () => true, toISOString: () => value}); export const saveBase64AsFile = () => "/user/images/test-cover.png";',
         './panel.js': 'export const mountPanel = hooks => globalThis.tagRewriteFixture.mount(hooks);',
     };
     const hook = registerHooks({
@@ -78,23 +79,43 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(ctx.injection, '');
         listeners.get('GENERATION_STOPPED')();
 
+        await handle('plot-draft', {value:'Start with the letter.'});
+        assert.equal(view().state.manualPlot, 'Start with the letter.');
         await assert.rejects(() => handle('generate'), /Set gender/);
         await handle('gender', { key: 'char', value: 'female' });
         await handle('gender', { key: 'user', value: 'male' });
         await handle('generate');
         assert.equal(requests.length, 1);
-        assert.equal(requests[0].responseLength, 500);
+        assert.equal(requests[0].responseLength, 2048);
+        const firstPlot = view().state.manualPlot;
+        const firstPlan = view().state.plan;
+        assert.match(firstPlot, /light catches/);
+        const generate = fixture.generate;
+        const output = await generate.call(fixture, {});
+        for (const [response, error] of [
+            ['<think>Making a plan</think>' + output, /invalid plot format/],
+            ['I cannot help with this request.', /invalid plot format/],
+            [{choices:[{message:{content:output},finish_reason:'length'}]}, /500 tokens/],
+            [{choices:[{message:{content:output}}],usage:{completion_tokens:501}}, /500 tokens/],
+            [output.replace('The light', 'Long '.repeat(450)), /500 tokens/],
+        ]) {
+            fixture.generate = async () => response;
+            await assert.rejects(() => handle('generate'), error);
+            assert.equal(view().state.manualPlot, firstPlot);
+            assert.equal(view().state.plan, firstPlan);
+        }
+        fixture.generate = generate;
         assert.doesNotMatch(JSON.stringify(requests), /slap-reaction|\brape\b/i);
         assert.equal(view().state.plan.beats.length, 2);
         prepare();
         assert.match(ctx.injection, /the new frames/);
-        assert.doesNotMatch(ctx.injection, /the clue is discovered/);
+        assert.doesNotMatch(ctx.injection, /Wait unless/);
         reply('Glasses appear.');
         assert.equal(view().active.length, 1);
         for (let remaining = 5; remaining > 0; remaining--) {
             assert.equal(view().clock.remaining, remaining);
             prepare();
-            assert.doesNotMatch(ctx.injection, /the clue is discovered/);
+            assert.doesNotMatch(ctx.injection, /Wait unless/);
             reply('The conversation continues.');
         }
         prepare();
@@ -192,6 +213,28 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         prepare();
         assert.match(ctx.injection, /Tag names by type/);
         await deviceReply([{ op: 'close' }]);
+        prepare();
+        const selections = [{ tag:'Glasses',target:'Rin' }, { tag:'maid',target:'char' }];
+        listeners.get('GENERATION_AFTER_COMMANDS')('quiet', {}, false);
+        await reply('Rin chooses. [NHENT]' + JSON.stringify([{op:'open'},{op:'select', tags:selections}]) + '[/NHENT]\\nMood: happy.');
+        assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','maid']);
+        assert.doesNotMatch(ctx.chat.at(-1).mes, /NHENT/);
+        await new Promise(resolve => setTimeout(resolve, 270));
+        assert.deepEqual(view().state.plan.beats.map(item => item.id), ['glasses','maid']);
+        prepare();
+        await reply('Rin confirms the selection.\nВыбранные теги: **glasses**, «stockings»');
+        assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','stockings']);
+        const native = ctx.tools.tagrewrite_select_and_generate;
+        await native.action({ tags: [{tag:'stockings'}, {tag:'glasses'}] });
+        assert.deepEqual(view().state.selected.map(item => item.id), ['stockings','glasses']);
+        await new Promise(resolve => setTimeout(resolve, 270));
+        assert.deepEqual(view().state.plan.beats.map(item => item.id), ['stockings','glasses']);
+        await native.action({ count:3 });
+        assert.equal(view().state.selected.filter(item => item.rolled).length, 3);
+        await handle('lock', {index:0});
+        const retained = view().state.selected[0];
+        await handle('clear-roll');
+        assert.deepEqual(view().state.selected, [retained]);
         await handle('preference', { key: 'bot', value: false });
         assert.equal(readScreen.shouldRegister(), false);
         assert.equal(await readScreen.action(), 'Unavailable.');
@@ -207,17 +250,20 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const calls = [];
         const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
         globalThis.fetch = async (url, opts) => {
-            const body = opts.body && JSON.parse(opts.body);
+            if (url === '/characters/rin.png' || url === '/User%20Avatars/ari.png') return new Response(new Blob([url], {type:'image/png'}));
+            const body = opts.body instanceof FormData ? opts.body : opts.body && JSON.parse(opts.body);
             calls.push([url, body]);
             if (url === '/api/secrets/read') return json({ custom: [{ id:'original', active:true }] });
             if (url === '/api/secrets/write') return json({ id:'new-secret' });
             if (url === '/api/secrets/rotate') return json({});
             if (url.endsWith('chat-completions/status')) return json({ data: [{ id:'model-A' }, { id:'model-B' }] });
             if (url === 'https://images.example/v1/models') return json({data:[{id:'gpt-image-1'}]});
-            if (url === 'https://images.example/v1/images/generations') {
+            if (url === 'https://images.example/v1/images/edits') {
                 assert.equal(opts.headers.Authorization, 'Bearer image-key');
-                assert.equal(body.size, '1536x1024');
-                assert.match(body.prompt, /Ink style/);
+                assert.deepEqual(body.getAll('image[]').map(b => b.name), ['rin.png', 'ari.png']);
+                assert.deepEqual(await Promise.all(body.getAll('image[]').map(b => b.text())), ['/characters/rin.png','/User%20Avatars/ari.png']);
+                assert.equal(body.get('size'), '1536x1024');
+                assert.match(body.get('prompt'), /Ink style/);
                 return json({data:[{b64_json:'AAAA'}]});
             }
             if (url === 'https://gemini.example/v1beta/models') {
@@ -228,6 +274,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.equal(body.generationConfig.imageConfig.imageSize, '4K');
                 assert.equal(body.generationConfig.imageConfig.aspectRatio, '3:2');
                 assert.match(body.contents[0].parts[0].text, /Ink style/);
+                assert.equal(body.contents[0].parts.length, 2);
+                assert.equal(Buffer.from(body.contents[0].parts[1].inlineData.data,'base64').toString(), '/characters/rin.png');
                 return json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]});
             }
             throw new Error('Unexpected request ' + url);
@@ -265,6 +313,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('generate-cover');
         assert.equal(view().coverUrl, '/user/images/test-cover.png');
         await handle('reset-cover');
+        await handle('solo', {value:''});
         await handle('connect',{mode:'image',type:'images',endpoint:'https://images.example',apiKey:'image-key'});
         await handle('generate-cover');
         assert.equal(view().coverUrl, '/user/images/test-cover.png');
@@ -278,7 +327,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(args.model,'model-A'); assert.equal(extract,false);
             assert.equal(args.custom_url,'https://image.example/v1');
             assert.equal(args.secret_id,'new-secret');
-            assert.match(args.messages[0].content,/Ink style/);
+            assert.match(args.messages[0].content[0].text,/Ink style/);
+            assert.deepEqual(args.messages[0].content.slice(1).map(part => Buffer.from(part.image_url.url.split(',')[1],'base64').toString()), ['/characters/rin.png','/User%20Avatars/ari.png']);
             started(); return new Promise(resolve => { finishImage = resolve; });
         };
         const metadata = ctx.chatMetadata;

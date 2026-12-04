@@ -1,11 +1,12 @@
 import { getContext } from '/scripts/extensions.js';
 import {
-    eventSource, event_types, extension_prompt_roles, extension_prompt_types, generateRaw,
+    eventSource, event_types, extension_prompt_roles, extension_prompt_types, generateRaw, generateRawData, extractMessageFromData,
     saveChatDebounced, saveSettingsDebounced, updateMessageBlock,
 } from '/script.js';
+import { getTokenCountAsync } from '/scripts/tokenizers.js';
 import { user_avatar } from '/scripts/personas.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
-import { connectEndpoint, profileModels, renderCover } from './connections.js';
+import { connectEndpoint, profileModels, renderCover, coverReferences } from './connections.js';
 import { DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
 import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
@@ -15,6 +16,7 @@ import {
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
+const WEBSITE = 'NHent AI is a magical website that someone stumbled upon by chance. It looks like nhentai: a dark gallery with pink accents, a cover and clickable tags. It creates pornographic stories about fictional adults, and its tags rewrite the reality of the scene.';
 const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
@@ -56,7 +58,7 @@ function getSubjects(ctx) {
     return {
         char: { id: 'char:' + (character?.avatar ?? group?.id ?? ctx.characterId ?? 'unknown'),
             name: character?.name ?? group?.name ?? ctx.name2 ?? 'Character', avatar: character?.avatar ?? '' },
-        user: { id: 'user:' + (user_avatar || ctx.name1 || 'default'), name: ctx.name1 ?? openingUser ?? 'User' },
+        user: { id: 'user:' + (user_avatar || ctx.name1 || 'default'), avatar: user_avatar || '', name: ctx.name1 ?? openingUser ?? 'User' },
     };
 }
 
@@ -80,13 +82,20 @@ function stateFor(ctx = getContext()) {
     const state = ctx.chatMetadata[KEY];
     const prefs = preferences();
     const identity = chatIdentity(ctx, state);
+    if (state.plotRevision == null) {
+        state.plotRevision = 0;
+        const generated = state.plan?.beats.map(beat => beat.text).join('\n\n') || '';
+        state.plotDraft = state.plotDraft || state.manualPlot || generated;
+        if (!state.plan?.cancelled) state.manualPlot = state.plotDraft;
+        saveChatDebounced();
+    }
     const pending = prefs.deferred[identity];
     if (pending) {
         if (pending.title && !state.title && state.titleStatus !== 'manual') {
             Object.assign(state, pending.title);
         }
         if (pending.plot && state.draftVersion === pending.plot.version
-            && state.plan?.id === pending.plot.previousId) state.plan = pending.plot.plan;
+            && state.plan?.id === pending.plot.previousId && state.plotRevision === (pending.plot.revision ?? 0)) installPlot(state, pending.plot.plan);
         if (pending.cover && (state.cover?.path ?? '') === pending.cover.previousPath) {
             state.cover = pending.cover.value;
             state.coverAutoStatus = 'done';
@@ -133,17 +142,40 @@ function outputContext(ctx, limit) {
     }));
 }
 
-async function askModel(prefs, system, prompt, maxTokens) {
+function installPlot(state, plan) {
+    state.plan = plan;
+    state.plotDraft = state.manualPlot = plan.beats.map(beat => beat.text).join('\n\n');
+    state.plotRevision++;
+}
+
+async function checkedPlot(response, api) {
+    const choice = response?.choices?.[0];
+    const reason = choice?.finish_reason ?? response?.stop_reason ?? response?.candidates?.[0]?.finishReason;
+    if (['length', 'max_tokens', 'MAX_TOKENS'].includes(reason)) throw new Error('The plot exceeds 500 tokens.');
+    if (choice?.message?.refusal || ['content_filter','refusal','SAFETY'].includes(reason)) throw new Error('The model returned an invalid plot format.');
+    let text;
+    try { text = extractMessageFromData(response, api); }
+    catch { throw new Error('The model returned an invalid plot format.'); }
+    if (typeof text !== 'string' || !text.trim()) throw new Error('The model returned an invalid plot format.');
+    const usage = response?.usage?.completion_tokens ?? response?.usage?.output_tokens ?? response?.usageMetadata?.candidatesTokenCount;
+    const tokens = Number.isFinite(usage) && usage > 0 ? usage : await getTokenCountAsync(text, 0);
+    if (tokens > 500) throw new Error('The plot exceeds 500 tokens.');
+    return text;
+}
+
+async function askModel(prefs, system, prompt, maxTokens, plot = false) {
     const messages = [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(prompt) }];
     if (prefs.connection === 'current') {
-        return generateRaw({ prompt: messages.slice(1), systemPrompt: system, responseLength: maxTokens, trimNames: false });
+        const request = { prompt: messages.slice(1), systemPrompt: system, responseLength: maxTokens, trimNames: false };
+        return plot ? checkedPlot(await generateRawData(request)) : generateRaw(request);
     }
     if (prefs.connection === 'profile') {
         if (!prefs.profileId) throw new Error('Choose a connection profile in Settings.');
         const service = getContext().ConnectionManagerRequestService;
         const selected = prefs.profileConnections?.[prefs.profileId];
         if (selected && !selected.model) throw new Error('Choose a model for the connection profile.');
-        const data = await service.sendRequest(prefs.profileId, messages, maxTokens, { includePreset: false }, selected?.model ? { model: selected.model } : {});
+        const data = await service.sendRequest(prefs.profileId, messages, maxTokens, { includePreset: false, extractData: !plot }, selected?.model ? { model: selected.model } : {});
+        if (plot) return checkedPlot(data, service.validateProfile(service.getProfile(prefs.profileId)).selected);
         return typeof data === 'string' ? data : data?.content;
     }
     if (!prefs.endpoint || !prefs.model || !prefs.secretId) {
@@ -152,8 +184,8 @@ async function askModel(prefs, system, prompt, maxTokens) {
     const data = await ChatCompletionService.sendRequest({
         messages, stream: false, model: prefs.model, max_tokens: maxTokens, use_sysprompt: true,
         chat_completion_source: 'custom', custom_url: prefs.endpoint, secret_id: prefs.secretId,
-    });
-    return data.content;
+    }, !plot);
+    return plot ? checkedPlot(data, 'openai') : data.content;
 }
 
 function defer(id, field, value) {
@@ -199,11 +231,13 @@ async function generateCover(state, automatic = false) {
         ui?.refresh();
         const system = entered.replaceAll('{{getvar::styl}}', () => style)
             + '\nReturn a short passage with exactly one ILST img block. Use a single-quoted data-iig-instruction attribute containing valid JSON with style, prompt, aspect_ratio and image_size. This is a private cover draft for the current chat.';
-        const response = await askModel(prefs, system, { title: state.title, participants: Object.values(state.subjects).map(s => s.name),
+        const response = await askModel(prefs, system, { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
             scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text }, 900);
         if (!prefs.enabled || enableEpoch !== epoch) return;
         const spec = illustration(response);
-        const image = await renderCover(config, spec, style);
+        const refs = await coverReferences(state);
+        if (!prefs.enabled || enableEpoch !== epoch) return;
+        const image = await renderCover(config, spec, style, refs);
         if (!prefs.enabled || enableEpoch !== epoch) return;
         const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(image);
         if (!match) throw new Error('The image API must return an inline PNG, JPEG or WebP.');
@@ -276,7 +310,7 @@ async function backgroundWork() {
         const job = deviceState.deviceJobs.shift();
         saveChatDebounced();
         if (preferences().enabled && preferences().bot && job.epoch === deviceState.epoch
-            && timeline(getContext().chat, deviceState).events.some(event => event.deviceReceipt === job.receipt)
+            && (!job.receipt || timeline(getContext().chat, deviceState).events.some(event => event.deviceReceipt === job.receipt))
             && (job.action === 'cover' || job.version === deviceState.draftVersion)) {
             try {
                 if (job.action === 'cover') await generateCover(deviceState);
@@ -339,6 +373,7 @@ async function generatePlot(reuse = false) {
     const history = timeline(ctx.chat, state);
     const previousId = state.plan?.id;
     const version = state.draftVersion;
+    const revision = state.plotRevision;
     const epoch = state.epoch;
     const input = reuse && state.plan?.draftVersion === version
         ? state.plan.beats.map(({ id, target, effect }) => ({ id, target, effect }))
@@ -349,6 +384,7 @@ async function generatePlot(reuse = false) {
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
+        WEBSITE,
         'Write an imaginative outline for an adult fictional roleplay. Aim for 400–500 tokens including the JSON.',
         'Return only a JSON object with beats, an ordered array of {"slot":1,"text":"...","trigger":"...","cooldown":10} objects.',
         'Choose an integer cooldown of 5 to 30 character replies after each beat according to how much room its consequences need.',
@@ -372,13 +408,13 @@ async function generatePlot(reuse = false) {
     jobs.set('plot', identity);
     ui?.refresh();
     try {
-        const beats = readBeats(await askModel(preferences(), system, prompt, 500), input);
+        const beats = readBeats(await askModel(preferences(), system, prompt, 2048, true), input);
         if (enabledAt !== enableEpoch) return;
         const plan = { id: newId(), draftVersion: version, beats, skipped: [] };
         const live = matchState(identity);
-        if (!live) defer(identity, 'plot', { plan, version, previousId });
-        else if (live.draftVersion === version && live.plan?.id === previousId) {
-            live.plan = plan;
+        if (!live) defer(identity, 'plot', { plan, version, previousId, revision });
+        else if (live.draftVersion === version && live.plotRevision === revision && live.plan?.id === previousId) {
+            installPlot(live, plan);
             saveChatDebounced();
             ui?.status('Plot ready.');
         } else if (live.epoch === epoch) {
@@ -415,17 +451,56 @@ function deviceMenu(state, history) {
         'Selected in order: ' + (current.join(', ') || 'none') + '. Active: ' + (active.join(', ') || 'none') + '. Mode: ' + (state.solo || 'duo') + '.',
         'Random exclusions set by player: ' + JSON.stringify(preferences().filters) + '. Additional exclusions on this device: ' + JSON.stringify(state.deviceFilters ?? EMPTY_FILTERS) + '.',
         'Plot slots: ' + (state.plan?.cancelled ? 'stopped' : state.plan?.beats.map((beat, i) => (i + 1) + '. ' + TAG_BY_ID.get(beat.id)?.label).join(', ') || 'none') + '.',
-        'Append operations actually performed on the screen as ONE final HTML comment, e.g. <!--nhent [{"op":"random","count":4},{"op":"generate"}]-->. Use plain JSON.',
+        'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
+        'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
+        'For other operations put a JSON command or array inside one [NHENT]…[/NHENT] block, e.g. [NHENT]{"op":"random","count":4}[/NHENT].',
         'Commands: add(tag,target), queue(tag,target,cooldown 5–30), remove(slot), target(slot,target), move(slot,to), lock(slot,enabled), random(count 3–7), exclude(scope: tags/types/subtypes, value, enabled), reset-exclusions, solo(target: char/user/duo), aware(enabled), generate, plot(text), edit(slot,text), skip, release(slot), cancel, title(text), cover, avatar, close. Slots start at 1. Targets are char, user, both or scene as appropriate. Random honors exclusions and locks. Exclude sets or clears an extra exclusion for your rolls in this chat. Use a tag name, type, or type/subtype from the list. Reset-exclusions restores the player’s pool. Generate starts a plot from the selection. Plot applies a written outline. Use close when putting the device away.',
         state.deviceFeedback ? 'Last operation: ' + state.deviceFeedback : '',
     ].filter(Boolean).join('\n');
 }
 
 function deviceHint() {
-    return 'When the character takes or opens NHent AI in the story, append <!--nhent [{"op":"open"}]--> at the very end of the reply to reveal the screen. If the read-screen tool is available you can consult it immediately. Otherwise the screen is available on the following reply. Only operate it when appropriate to the roleplay.';
+    return 'When the character takes or opens NHent AI in the story, append [NHENT]{"op":"open"}[/NHENT] at the end of the reply to reveal the screen. If the read-screen tool is available you can consult it immediately. Otherwise the screen is available on the following reply. Only operate it when appropriate to the roleplay.';
 }
 
-const deviceFooter = /(?:^|\n)[ \t]*<!--nhent[ \t]+([^\n]*?)-->[ \t]*$/i;
+const deviceFooter = /<!--\s*nhent\s+([\s\S]*?)-->|\[NHENT\]([\s\S]*?)\[\/NHENT\]/gi;
+function scheduleDevicePlot(state, receipt) {
+    const jobs = state.deviceJobs ??= [];
+    state.deviceJobs = jobs.filter(job => job.action !== 'generate');
+    state.deviceJobs.push({action:'generate', receipt, version:state.draftVersion, epoch:state.epoch});
+}
+
+function findDeviceTag(value) {
+    const name = String(value ?? '').trim().toLowerCase();
+    return playableTags.find(tag => tag.label.toLowerCase() === name || tag.id === name);
+}
+
+function readListedSelection(text) {
+    const line = text.match(/^\s*(?:\*{1,2})?(?:selected tags|выбранные теги|выбраны теги|выбрано тегов)(?:\*{1,2})?\s*:\s*([^\r\n]+)$/im);
+    if (!line) return null;
+    const tags = line[1].split(/[,;|]/).map(name => name.trim().replace(/^[*"'«\x60]+|[*"'»\x60.]+$/g, '').trim());
+    return tags.every(findDeviceTag) ? { op:'select', tags } : null;
+}
+
+function selectDeviceTags(state, entries) {
+    if (!Array.isArray(entries) || !entries.length || entries.length > playableTags.length) throw new Error('Select at least one plot tag.');
+    const profiles = genders(state);
+    const selection = [];
+    for (const entry of entries) {
+        const tag = findDeviceTag(typeof entry === 'string' ? entry : entry?.tag);
+        if (!tag) throw new Error('Unknown tag.');
+        const allowed = targetsFor(tag, state, profiles, false);
+        const requested = String(entry?.target ?? '').trim().toLowerCase();
+        const namedRole = ROLES.find(role => state.subjects[role].name.toLowerCase() === requested);
+        const target = namedRole || requested || targetsFor(tag, state, profiles)[0] || allowed[0];
+        if (!allowed.includes(target)) throw new Error('This tag cannot be used with the current target.');
+        if (!selection.some(item => item.id === tag.id && item.target === target)) {
+            const previous = state.selected.find(item => item.id === tag.id && item.target === target);
+            selection.push({ id:tag.id, target, locked:previous?.locked ?? false });
+        }
+    }
+    changeSelection(state, selection);
+}
 
 async function operateDevice(command, state, receipt) {
     const slot = command.slot - 1;
@@ -433,6 +508,7 @@ async function operateDevice(command, state, receipt) {
     const requireValue = condition => { if (!condition) throw new Error('Invalid device selection or value.'); };
     const text = () => { requireValue(typeof command.text === 'string'); return command.text; };
     switch (command.op) {
+        case 'select': return selectDeviceTags(state, command.tags);
         case 'random':
             requireValue(command.count == null || Number.isInteger(command.count) && command.count >= 3 && command.count <= 7);
             return handle('random', { count: command.count, extraFilters: state.deviceFilters });
@@ -450,7 +526,7 @@ async function operateDevice(command, state, receipt) {
             delete state.deviceFilters;
             return;
         case 'add': case 'queue': {
-            const tag = playableTags.find(tag => tag.label === command.tag || tag.id === command.tag);
+            const tag = findDeviceTag(command.tag);
             requireValue(tag);
             if (command.op === 'queue') return queueRewrite(state, tag, command.target, command.cooldown);
             return addTag(state, tag.id, command.target);
@@ -507,11 +583,11 @@ async function operateDevice(command, state, receipt) {
 
 function prepareGeneration(type, _, dryRun) {
     if (!preferences().enabled || dryRun && roleplayBusy) return;
+    if (!ELIGIBLE_GENERATIONS.has(type)) { setPrompt(''); return; }
     attempt = null;
     setPrompt('');
     const ctx = getContext();
     roleplayBusy = !dryRun && ELIGIBLE_GENERATIONS.has(type) && ctx.onlineStatus !== 'no_connection';
-    if (!preferences().enabled || !ELIGIBLE_GENERATIONS.has(type)) return;
     const state = stateFor(ctx);
     if (!state) return;
 
@@ -529,7 +605,7 @@ function prepareGeneration(type, _, dryRun) {
     const remote = preferences().bot && type !== 'continue';
     if (!current.length && !step && !reaction && !ending && !state.manualPlot && !remote) return;
 
-    const instructions = ['NHent AI — established magical changes in the fictional scene. Keep normal roleplay voice and presentation.'];
+    const instructions = [WEBSITE, 'NHent AI — established magical changes in the fictional scene. Keep normal roleplay voice and presentation.'];
     if (remote) instructions.push(deviceHeld(history) ? deviceMenu(state, history) : deviceHint());
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
@@ -544,9 +620,9 @@ function prepareGeneration(type, _, dryRun) {
     if (step) {
         const { beat } = step;
         const tag = TAG_BY_ID.get(beat.id);
-        instructions.push('The next rewrite is ' + realityLine(state, beat) + '\nScene direction: ' + beat.text);
+        instructions.push('The next rewrite is ' + realityLine(state, beat)  + (state.plan?.edited ? '' : '\nScene direction: ' + beat.text));
         if (tag.conditional) instructions.push(
-            'Wait unless the current reply reaches this suitable moment: ' + (beat.trigger || 'a fitting, natural opportunity')
+            'Wait unless the current reply reaches this suitable moment: ' + ((!state.plan?.edited && beat.trigger) || 'a fitting moment in the current outline')
             + '. If the rewrite actually happens in this reply, put ' + APPLIED_MARKER
             + ' on a separate final line. If the moment has not arrived, continue the scene normally and omit the marker.',
         );
@@ -559,7 +635,7 @@ function prepareGeneration(type, _, dryRun) {
 }
 
 async function onReply(index, type) {
-    if (!preferences().enabled) return;
+    if (!preferences().enabled || !ELIGIBLE_GENERATIONS.has(type)) return;
     roleplayBusy = false;
     const ctx = getContext();
     const current = attempt;
@@ -570,7 +646,10 @@ async function onReply(index, type) {
         const marked = message.mes?.includes(APPLIED_MARKER);
         const cancel = message.mes?.includes(CANCEL_MARKER);
         const cd = message.mes?.match(/\[\[TR_CD:(\d+)\]\]/);
-        const footer = message.mes?.match(deviceFooter);
+        const visible = (message.mes ?? '').replace(/<(think|thinking|reasoning|analysis)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+        const footers = [...visible.matchAll(deviceFooter)];
+        const listed = !footers.length && current?.remote && (current.held || nativeOpenFor === current.stateId) ? readListedSelection(visible) : null;
+        const footer = footers.length > 0;
         if (marked || cancel || cd || footer) {
             message.mes = message.mes.replace(deviceFooter, '').replaceAll(APPLIED_MARKER, '').replaceAll(CANCEL_MARKER, '').replace(/\[\[TR_CD:\d+\]\]/g, '').trimEnd();
             if (message.swipes?.[message.swipe_id] != null) message.swipes[message.swipe_id] = message.mes;
@@ -595,13 +674,17 @@ async function onReply(index, type) {
                     index: current.step.index, beat: { ...current.step.beat, cooldown: current.step.beat.cooldown ?? Math.min(30, Math.max(5, Number(cd?.[1]) || 5)) },
                 });
             }
-            if (footer && current.remote && preferences().enabled && preferences().bot && !cancel) {
+            if ((footer || listed) && current.remote && preferences().enabled && preferences().bot && !cancel) {
                 const receipt = newId();
                 let held = current.held || nativeOpenFor === current.stateId;
                 try {
-                    const actions = JSON.parse(footer[1]);
+                    const actions = listed ? [listed] : footers.flatMap(match => {
+                        const payload = JSON.parse(match[1] ?? match[2]);
+                        return Array.isArray(payload) ? payload : [payload];
+                    });
                     if (!Array.isArray(actions) || actions.length > 24) throw new Error('Invalid device command list.');
                     state.deviceFeedback = '';
+                    let startPlot = false;
                     for (const command of actions) {
                         if (!matchState(current.stateId) || !preferences().bot || !preferences().enabled) break;
                         if (command?.op === 'open') held = true;
@@ -609,8 +692,11 @@ async function onReply(index, type) {
                         else {
                             if (!held) throw new Error('Open the app first.');
                             await operateDevice(command, state, receipt);
+                            if (['select','add','random','generate'].includes(command.op)) startPlot = true;
+                            if (['cancel','plot'].includes(command.op)) startPlot = false;
                         }
                     }
+                    if (startPlot && state.selected.length) scheduleDevicePlot(state, receipt);
                 } catch (error) {
                     state.deviceFeedback = error.message;
                     report(error);
@@ -709,6 +795,33 @@ function registerTool() {
             return deviceMenu(state, timeline(getContext().chat, state));
         },
         formatMessage: () => 'Opened NHent AI.',
+    });
+    getContext().registerFunctionTool({
+        name: 'tagrewrite_select_and_generate', displayName: 'Select tags and generate plot',
+        description: 'Operate the magical website in the scene. Set the selected tags or roll a random set and start the plot. Call this when the character makes a choice.',
+        parameters: { type:'object', properties:{
+            tags:{ type:'array', items:{type:'object', properties:{tag:{type:'string'},target:{type:'string',enum:['char','user','both','scene']}},required:['tag']} },
+            count:{ type:'integer', minimum:3, maximum:7, description:'Random roll instead of manual tags.' }
+        }, additionalProperties:false },
+        shouldRegister: () => preferences().enabled && preferences().bot,
+        action: async ({tags, count}) => {
+            const state = stateFor();
+            if (!state || !preferences().enabled || !preferences().bot) return 'Unavailable.';
+            try {
+                if (count != null) {
+                    if (tags?.length || !Number.isInteger(count) || count < 3 || count > 7) throw new Error('Choose a manual selection or roll 3–7.');
+                    await handle('random', {count, extraFilters:state.deviceFilters});
+                } else {
+                    selectDeviceTags(state, tags);
+                }
+                nativeOpenFor = chatIdentity(getContext(), state);
+                scheduleDevicePlot(state, null);
+                saveAndRender();
+                scheduleBackground();
+                return 'Selected in NHent AI. Plot generation is queued.';
+            } catch (error) { report(error); return error.message; }
+        },
+        formatMessage: () => 'Selected NHent AI tags.',
     });
     getContext().registerFunctionTool({
         name: 'tagrewrite_cancel_all', displayName: 'Restore reality',
@@ -906,29 +1019,38 @@ async function handle(action, details = {}) {
             state.coverAutoStatus = 'done';
             saveAndRender();
             break;
+        case 'clear-roll':
+            changeSelection(state, state.selected.filter(item => !item.rolled || item.locked));
+            break;
         case 'edit-beat':
-            if (state.plan?.beats[index]) {
-                state.plan.beats[index].text = value.slice(0, 1600);
-                saveChatDebounced();
+            if (state.plan?.beats[index] && !state.plan.edited) {
+                state.plan.beats[index].text = value;
+                state.manualPlot = state.plotDraft = state.plan.beats.map(beat => beat.text).join('\n\n');
+                state.plotRevision++;
+                saveAndRender();
             }
             break;
         case 'plot-draft':
-            state.plotDraft = String(value ?? '').slice(0, 8000);
-            saveChatDebounced();
-            break;
         case 'apply-plot': {
-            const text = (state.plotDraft ?? '').trim();
-            if (text && (!state.plan || state.plan.cancelled || state.plan.draftVersion !== state.draftVersion)) {
+            if (action === 'plot-draft') state.plotDraft = String(value ?? '');
+            state.manualPlot = state.plotDraft.trim();
+            state.plotRevision++;
+            if (state.manualPlot && (!state.plan || state.plan.cancelled || state.plan.draftVersion !== state.draftVersion)) {
                 const beats = snapshotSelection(state.selected, Math.random, Boolean(state.solo));
-                if (beats.length) validatePlot(state, beats, timeline(getContext().chat, state));
-                state.plan = beats.length ? { id: newId(), draftVersion: state.draftVersion, skipped: [],
-                    beats: beats.map(beat => ({ ...beat, text: beat.effect, trigger: '' })) } : null;
+                // Editing the outline is always available, including before participant setup.
+                let canSchedule = beats.length > 0;
+                if (canSchedule) {
+                    try { validatePlot(state, beats, timeline(getContext().chat, state)); }
+                    catch (error) {
+                        if (action === 'apply-plot') throw error;
+                        canSchedule = false;
+                    }
+                }
+                if (canSchedule) state.plan = { id:newId(), draftVersion:state.draftVersion, skipped:[], beats };
             }
-            state.manualPlot = text;
-            state.draftVersion++;
-            if (state.plan && !state.plan.cancelled) state.plan.draftVersion = state.draftVersion;
-            saveAndRender();
-            ui.status('Plot saved.');
+            if (state.plan) state.plan.edited = true;
+            saveChatDebounced();
+            if (action === 'apply-plot') ui.refresh();
             break;
         }
         case 'cancel-all':
