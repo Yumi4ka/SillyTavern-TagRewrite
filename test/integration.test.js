@@ -356,7 +356,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await deviceReply([{ op: 'open' }, { op: 'title', text: 'Disabled access' }]);
         assert.notEqual(view().state.title, 'Disabled access');
 
-        const { DEFAULT_PROMPT, DEFAULT_STYLE } = await import('../illustration.js');
+        const { COVER_SCENE_GUIDANCE, DEFAULT_PROMPT, DEFAULT_STYLE } = await import('../illustration.js');
         assert.equal(view().coverPrompt, DEFAULT_PROMPT);
         assert.equal(view().coverStyle, DEFAULT_STYLE);
         await assert.rejects(() => handle('generate-cover'), /Connect the cover API/);
@@ -378,6 +378,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.deepEqual(await Promise.all(body.getAll('image[]').map(b => b.text())), ['/characters/rin.png','/User%20Avatars/ari.png']);
                 assert.equal(body.get('size'), '1536x1024');
                 assert.match(body.get('prompt'), /Ink style/);
+                assert.ok(body.get('prompt').includes(COVER_SCENE_GUIDANCE));
                 return json({data:[{b64_json:'AAAA'}]});
             }
             if (url === 'https://gemini.example/v1beta/models') {
@@ -388,6 +389,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.equal(body.generationConfig.imageConfig.imageSize, '4K');
                 assert.equal(body.generationConfig.imageConfig.aspectRatio, '3:2');
                 assert.match(body.contents[0].parts[0].text, /Ink style/);
+                assert.ok(body.contents[0].parts[0].text.includes(COVER_SCENE_GUIDANCE));
                 assert.equal(body.contents[0].parts.length, 2);
                 assert.equal(Buffer.from(body.contents[0].parts[1].inlineData.data,'base64').toString(), '/characters/rin.png');
                 return json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AAAA'}}]}}]});
@@ -418,6 +420,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             sendRequest: async (id, messages, tokens, options, override) => {
                 assert.equal(id,'p'); assert.equal(override.model,'model-B');
                 assert.match(messages[0].content, /Ink style/);
+                assert.match(messages[0].content, /Wide shot/);
+                assert.ok(messages[0].content.includes(COVER_SCENE_GUIDANCE));
                 assert.doesNotMatch(messages[0].content, /getvar/);
                 return {content:screen()};
             },
@@ -429,6 +433,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('choose-model', {mode:'profile',profileId:'p',value:'model-B'});
         assert.equal(profile.model,'model-A');
         await handle('cover-style', {value:'Ink style'});
+        await handle('cover-prompt', {value:'Wide shot in {{getvar::styl}}.'});
         await handle('connect',{mode:'image',type:'gemini',endpoint:'https://unavailable.example',apiKey:'saved-during-outage',saveOnly:true});
         await assert.rejects(() => handle('connect',{mode:'image',type:'gemini',endpoint:'https://unavailable.example',apiKey:''}), /Unexpected request/);
         assert.ok(view().prefs.imageConnection.deviceKeyId);
@@ -460,6 +465,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(args.custom_url,'https://image.example/v1');
             assert.equal(args.secret_id,'new-secret');
             assert.match(args.messages[0].content[0].text,/Ink style/);
+            assert.ok(args.messages[0].content[0].text.includes(COVER_SCENE_GUIDANCE));
             assert.deepEqual(args.messages[0].content.slice(1).map(part => Buffer.from(part.image_url.url.split(',')[1],'base64').toString()), ['/characters/rin.png','/User%20Avatars/ari.png']);
             started(); return new Promise(resolve => { finishImage = resolve; });
         };

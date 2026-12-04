@@ -9,7 +9,7 @@ import { parseReasoningFromString } from '/scripts/reasoning.js';
 import { user_avatar } from '/scripts/personas.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
 import { baseUrl, saveCredential, discoverModels, profileModels, renderCover, coverReferences } from './connections.js';
-import { DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
+import { COVER_SCENE_GUIDANCE, DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
 import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
@@ -360,6 +360,7 @@ async function generateCover(state, automatic = false, origin) {
         ui?.refresh();
         const config = await ensureModel(prefs,true);
         const system = entered.replaceAll('{{getvar::styl}}', () => style)
+            + '\n' + COVER_SCENE_GUIDANCE
             + '\nReturn a short passage with exactly one ILST img block. Use a single-quoted data-iig-instruction attribute containing valid JSON with style, prompt, aspect_ratio and image_size. This is a private cover draft for the current chat.';
         const response = await askModel(prefs, system, { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
             scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text }, 900);
