@@ -10,6 +10,7 @@ const RU = {
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
+    'Generation ended before the model finished the plot.': 'Модель исчерпала лимит генерации до того, как дописала сюжет.',
     'Wait for the current model request to finish.': 'Дождись ответа на текущий запрос.',
     'Select at least one plot tag.': 'Выбери хотя бы один тег.',
     'That tag is already selected for this target.': 'Этот тег уже выбран для этого участника.',

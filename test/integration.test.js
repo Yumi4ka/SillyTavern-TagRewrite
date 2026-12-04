@@ -36,6 +36,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             'export const getRequestHeaders = () => ({}), saveChatDebounced = () => {}, saveSettings = async () => {}, saveSettingsDebounced = () => {}, updateMessageBlock = () => {};',
         ].join('\n'),
         '/scripts/tokenizers.js': 'export const getTokenCountAsync = text => Math.ceil(text.length / 4);',
+        '/scripts/reasoning.js': 'export const parseReasoningFromString = text => { const m = /^\\[notes\\]([\\s\\S]*?)\\[\\/notes\\]/.exec(text); return m ? {reasoning:m[1], content:text.slice(m[0].length)} : null; };',
         '/lib.js': 'export const localforage = { createInstance: () => { const m = new Map(); return {setItem:(k,v)=>m.set(k,v),getItem:k=>m.get(k)}; } };',
         '/scripts/openai.js': 'export const proxies = [];',
         '/scripts/personas.js': 'export const user_avatar = "ari.png";',
@@ -104,12 +105,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const generate = fixture.generate;
         const output = await generate.call(fixture, {});
         for (const [response, error] of [
-            ['<think>Making a plan</think>' + output, /invalid plot format/],
+            ['<think>Making a plan ' + output, /invalid plot format/],
+            ['<think>' + output + '</think>', /invalid plot format/],
             [JSON.stringify({beats:JSON.parse(output).beats}), /invalid plot format/],
             [JSON.stringify({...JSON.parse(output), synopsis:'I cannot write this plot.'}), /invalid plot format/],
             ['I cannot help with this request.', /invalid plot format/],
-            [{choices:[{message:{content:output},finish_reason:'length'}]}, /500 tokens/],
-            [{choices:[{message:{content:output}}],usage:{completion_tokens:501}}, /500 tokens/],
+            [{choices:[{message:{content:output.slice(0,-1)},finish_reason:'length'}]}, /before the model finished/],
+            [{choices:[{message:{content:output,refusal:'Refused'},finish_reason:'content_filter'}]}, /invalid plot format/],
             [output.replace('The light', 'Long '.repeat(450)), /500 tokens/],
         ]) {
             fixture.generate = async () => response;
@@ -117,7 +119,30 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(view().state.manualPlot, firstPlot);
             assert.equal(view().state.plan, firstPlan);
         }
+        const reasoning = 'Deliberating. '.repeat(650);
+        for (const response of [
+            '<think>' + reasoning + '</think>\n' + output,
+            '[notes]' + reasoning + '[/notes]\n' + output,
+            reasoning + '</think>\n' + output,
+            {choices:[{message:{content:output,reasoning_content:reasoning},finish_reason:'length'}],usage:{completion_tokens:4000}},
+            {choices:[{message:{content:[{type:'reasoning',text:reasoning},{type:'text',text:output}]}}]},
+            {candidates:[{content:{parts:[{thought:true,text:reasoning},{text:output}]}}]},
+            {content:[{type:'thinking',thinking:reasoning},{type:'text',text:output}]},
+            {output:[{type:'reasoning',summary:[{text:reasoning}]},{type:'message',content:[{type:'output_text',text:output}]}]},
+        ]) {
+            fixture.generate = async () => response;
+            await handle('generate');
+            assert.equal(view().state.plotDraft, firstPlot);
+            assert.doesNotMatch(JSON.stringify(view().state.plan), /Deliberating/);
+        }
+        const boundarySynopsis = 'The door opens. '.repeat(125).trim(); // 500 tokens with the fixture tokenizer.
+        fixture.generate = async () => JSON.stringify({...JSON.parse(output), synopsis:boundarySynopsis});
+        await handle('generate');
+        assert.equal(view().state.plotDraft, boundarySynopsis);
+        fixture.generate = async () => JSON.stringify({...JSON.parse(output), synopsis:boundarySynopsis + ' Go.'});
+        await assert.rejects(() => handle('generate'), /500 tokens/);
         fixture.generate = generate;
+        await handle('generate');
         assert.doesNotMatch(JSON.stringify(requests), /slap-reaction|\brape\b/i);
         assert.equal(view().state.plan.beats.length, 2);
         assert.match(requests[0].systemPrompt, /in English/);
