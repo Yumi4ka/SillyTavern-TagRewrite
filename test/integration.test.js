@@ -67,10 +67,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         };
         await handle('preference', { key: 'bot', value: false });
         assert.equal(view().state.title, '');
+        const galleryNumber = view().galleryNumber;
+        assert.match('#' + galleryNumber, /^#6\d{5}$/);
         await handle('add', { key: 'glasses' });
         assert.equal(view().canStop, true);
         await handle('lock', {index:0});
         await handle('cancel-all');
+        assert.equal(view().galleryNumber, galleryNumber);
         assert.deepEqual(view().state.selected, []);
         assert.equal(view().state.ending, undefined);
         assert.equal(view().canStop, false);
@@ -468,6 +471,19 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().state.cover,undefined);
         ctx.chatId = 'test-chat'; ctx.chatMetadata = metadata; listeners.get('CHAT_CHANGED')();
         assert.equal(view().coverUrl,'/user/images/test-cover.png');
+        assert.equal(view().galleryNumber, galleryNumber);
+        ctx.chatMetadata = structuredClone(metadata);
+        listeners.get('CHAT_CHANGED')();
+        assert.equal(view().galleryNumber, galleryNumber);
+        ctx.chatId = 'branch';
+        ctx.chatMetadata.main_chat = 'test-chat';
+        listeners.get('CHAT_CHANGED')();
+        const branchNumber = view().galleryNumber;
+        assert.notEqual(branchNumber, galleryNumber);
+        listeners.get('MESSAGE_SWIPED')();
+        assert.equal(view().galleryNumber, branchNumber);
+        delete ctx.chatMetadata.nhentGallery; // An existing chat saved before this version.
+        assert.match('#' + view().galleryNumber, /^#6\d{5}$/);
         ctx.chatId = 'auto'; ctx.chatMetadata = {}; ctx.chat = Array.from({length:29}, () => ({mes:'Sunset.'}));
         listeners.get('CHAT_CHANGED')();
         await handle('title',{value:'Existing title'});

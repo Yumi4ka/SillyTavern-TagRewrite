@@ -343,6 +343,14 @@
     opacity: 1;
 }
 
+.tr-panel .tr-gallery-number {
+    padding: 0.4rem 0.9rem 0;
+    color: var(--tr-ink);
+    font-size: 0.95em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
 .tr-panel .tr-metadata {
     display: grid;
     gap: 0;

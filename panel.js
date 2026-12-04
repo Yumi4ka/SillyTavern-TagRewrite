@@ -534,6 +534,7 @@ export function mountPanel({ view, handle, report }) {
         return [
             '<section class="tr-title-card"><div class="tr-title-hero">' + cover + '<div class="tr-titleline">'
                 + '<div class="tr-title-actions">' + title + download + '</div>' + titleStatus + '</div></div>',
+            '<div class="tr-gallery-number">#' + escape(data.galleryNumber) + '</div>',
             '<dl class="tr-metadata">',
             row(t('Characters'), Object.values(state.subjects).map(subject => '<span class="tr-person">' + escape(subject.name) + '</span>').join('')),
             row(t('Tags'), selected || '<span class="tr-num">0</span>',

@@ -1139,6 +1139,21 @@ function registerTool() {
     });
 }
 
+function galleryNumber(ctx) {
+    const metadata = ctx.chatMetadata;
+    const saved = metadata.nhentGallery;
+    const parent = metadata.main_chat ?? null;
+    if (saved?.parent === parent && Number.isInteger(saved.number) && saved.number >= 600000 && saved.number < 700000) {
+        return saved.number;
+    }
+    // A Tavern branch inherits the parent chat's metadata, including its number.
+    let number;
+    do { number = 600000 + Math.floor(Math.random() * 100000); } while (number === saved?.number);
+    metadata.nhentGallery = {number, parent};
+    saveChatDebounced();
+    return number;
+}
+
 function view() {
     const ctx = getContext();
     const prefs = preferences();
@@ -1157,6 +1172,7 @@ function view() {
         ? ctx.characters?.find(ch => 'char:' + ch.avatar === state.subjects.char.id)?.avatar : '');
     return {
         state, prefs, history, active, pending, clock, waiting, steps, canStop, coverPrompt: coverPromptFor(prefs, state), coverStyle: prefs.coverStyle ?? DEFAULT_STYLE,
+        galleryNumber: state ? galleryNumber(ctx) : null,
         genders: state ? genders(state) : {}, messageCount: getMessageCount(ctx.chat),
         coverUrl: localCoverPath(state?.cover?.path) || (avatar && avatar !== 'none' ? ctx.getThumbnailUrl?.('avatar', avatar) : ''),
         profiles: ctx.extensionSettings.connectionManager?.profiles ?? [],
