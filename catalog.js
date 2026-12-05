@@ -43,28 +43,28 @@ add('Appearance', 'Style', [
     ['dark skin', 52700, 'The target’s skin becomes darker. Everything else about their identity stays consistent.'],
     ['gyaru', 12900, 'The target acquires gyaru-inspired makeup, hair styling, and styling details.'],
     ['piercing', 14200, 'One fitting piercing appears. Vary its location between plausible options.'],
-    ['crotch tattoo', 7300, 'A small tattoo appears near the target’s lower hip, usually hidden by clothing.'],
+    ['crotch tattoo', 7300, 'A small tattoo appears near the target’s hip or groin.'],
     ['femboy', 22500, 'The target acquires a feminine style and presentation while keeping their gender.', { id:'tomgirl' }],
     ['tomboy', 7600, 'The target acquires a masculine or androgynous style while keeping their gender.'],
 ]);
 add('Appearance', 'Hair', [
     ['twintails', 40000, 'The hair reshapes into two long side ponytails.'],
     ['very long hair', 18500, 'The target’s hair grows dramatically longer.'],
-    ['hairy', 32700, 'The target grows thicker body hair, mostly in areas usually covered by clothes.'],
+    ['hairy', 32700, 'The target gains more body hair, usually in the pubic region and occasionally elsewhere.'],
 ]);
 add('Appearance', 'Perception', [
     ['mosaic censorship', 67500, 'Intimate areas are literally obscured by floating mosaic pixels as seen from outside.'],
     ['x-ray', 57000, 'The target gains unreliable X-ray sight that may briefly see through fabric.'],
 ]);
 add('Body', 'Anatomy', [
-    ['big breasts', 244400, 'The target’s chest becomes fuller and their top fits more snugly.'],
-    ['small breasts', 14600, 'The target’s chest becomes flatter and their top fits more loosely.'],
-    ['big penis', 36900, 'The target’s intimate anatomy increases in size. Show how the change affects the fit of their clothing.'],
-    ['small penis', 3800, 'The target’s intimate anatomy decreases in size, changing how familiar clothing fits.'],
-    ['futanari', 41500, 'The target gains a mix of physical sex traits. Show the change through their silhouette and the fit of their clothes.'],
+    ['big breasts', 244400, 'The target’s breasts become visibly larger.'],
+    ['small breasts', 14600, 'The target’s breasts become noticeably smaller.'],
+    ['big penis', 36900, 'The target’s penis becomes larger where applicable; magic can supply the needed anatomy.'],
+    ['small penis', 3800, 'The target’s penis becomes smaller where applicable.'],
+    ['futanari', 41500, 'The target gains a mix of sex traits that fits their starting body, such as a penis or breasts. Their identity stays theirs.'],
     ['bbw', 10600, 'The target gains a fuller, softer build.'],
-    ['inverted nipples', 7900, 'The target’s chest contour changes subtly inward.'],
-    ['nipple fuck', 3400, 'A magical change leaves the target’s chest unexpectedly sensitive to the texture of their clothes.'],
+    ['inverted nipples', 7900, 'The target’s nipples become inverted.'],
+    ['nipple fuck', 3400, 'The target’s anatomy changes to match the stated tag. Let the physical change register before any use.'],
     ['smegma', 3000, 'A temporary buildup makes the target uncomfortable and prompts a private cleanup.'],
 ]);
 add('Body', 'Transformations', [
@@ -77,17 +77,17 @@ add('Body', 'Transformations', [
     ['necrophilia', 734, 'The target transforms into an undead version of themselves with cold skin and visible decay.'],
 ]);
 add('Body', 'Physical reactions', [
-    ['ahegao', 66800, 'At a moment of overwhelming sensation, the target briefly makes an exaggerated, dazed face.', NEARBY],
+    ['ahegao', 66800, 'The target makes an exaggerated ahegao expression in response to appropriate stimulation.', NEARBY],
     ['sweating', 25100, 'The target starts sweating heavily, even under ordinary conditions.'],
     ['urination', 15100, 'The target has a sudden accident when the setting makes it relevant.', { ...NEARBY, ...EVENT }],
-    ['squirting', 13300, 'After an intense private moment, the target is startled to discover a small wet patch that needs cleaning up.', { ...NEARBY, ...EVENT }],
+    ['squirting', 13300, 'The target may experience squirting during climax if the situation and anatomy fit.', { ...NEARBY, ...EVENT }],
     ['stomach deformation', 13200, 'The target’s abdomen visibly changes shape during a relevant interaction.', { ...NEARBY, ...EVENT }],
     ['inflation', 9400, 'A magical substance or pressure causes the target’s abdomen to round out. Use an explanation native to the scene.', NEARBY],
     ['all the way through', 1400, 'An object or magical effect visibly passes through the target in a fantastical scene.', { ...NEARBY, ...EVENT }],
 ]);
 add('Body', 'Reproduction', [
-    ['pregnant', 21200, 'Magic causes a pregnancy. Explore when the adult target learns what has changed and how it affects their plans.'],
-    ['lactation', 23500, 'The target starts producing milk. Treat it as a physical change that may affect daily routines.'],
+    ['pregnant', 21200, 'Magic makes the adult target pregnant and provides any required anatomy.'],
+    ['lactation', 23500, 'Lactation begins on the target. Milk is released only when expressed.'],
     ['eggs', 2300, 'The adult target develops magical eggs internally. Let this manifest when the scene can accommodate it.', NEARBY],
 ]);
 add('Mind', 'Emotion and attitude', [
@@ -117,10 +117,10 @@ add('Desires', 'Acts', [
     ['deepthroat', 10400, 'The target acquires a pronounced interest in deepthroating, as giver or receiver.'],
     ['masturbation', 26100, 'The target develops an urge to masturbate.'],
     ['solo action', 3400, 'The target wants private solo activity and refuses participation from any other character.'],
-    ['cervix penetration', 5700, 'The target becomes curious about an unfamiliar deep sensation low in the abdomen. Keep the private moment off-page and focus on their surprise afterward.', { ...NEARBY, penetration: true }],
-    ['urethra insertion', 5700, 'The target becomes unusually aware of a sensitive area and takes a private moment to check how they feel.', { ...NEARBY, penetration: true }],
-    ['prostate massage', 5500, 'The target grows curious about a private massage for deep tension in the lower body.'],
-    ['gokkun', 5100, 'The target becomes fixated on a surprising aftertaste from a private moment and wants to talk about it.'],
+    ['cervix penetration', 5700, 'The target develops a specific fixation on cervical penetration when the anatomy and context fit.', { ...NEARBY, penetration: true }],
+    ['urethra insertion', 5700, 'The target develops an interest in urethral insertion. Treat it as a fictional interest.', { ...NEARBY, penetration: true }],
+    ['prostate massage', 5500, 'The target develops an interest in prostate stimulation as giver or receiver, where applicable.'],
+    ['gokkun', 5100, 'The target develops an interest in consuming semen.'],
     ['facesitting', 4100, 'The target develops an interest in facesitting, as giver or receiver.'],
     ['fisting', 3800, 'The target develops an interest in fisting.', { ...NEARBY, penetration: true }],
     ['asphyxiation', 3300, 'The target develops a fictional breath-control fixation. Keep it a narrative trait without real-world instructions.'],
@@ -132,7 +132,7 @@ add('Desires', 'Attraction', [
     ['yaoi', 65500, 'The male target grows more open to romantic or sexual attraction to other men.', { gender: 'male' }],
     ['yuri', 35700, 'The female target grows more open to romantic or sexual attraction to other women.', { gender: 'female' }],
     ['kissing', 32200, 'The target is more romantic and develops a desire for a kiss.'],
-    ['impregnation', 36200, 'The adult target starts seriously considering having a child and may bring up the possibility with a partner.'],
+    ['impregnation', 36200, 'The target develops a desire to become pregnant or to impregnate a partner; select the role that fits.'],
 ]);
 add('Desires', 'Observation', [
     ['exhibitionism', 20400, 'The target develops a desire to be seen in a suitably private or consensual adult setting.'],
@@ -144,7 +144,7 @@ add('Dynamics', 'Power', [
     ['submission', 28300, 'The target wants to yield the lead and follow another participant’s direction when one is present.'],
     ['bdsm', 5200, 'The target develops an interest in negotiated power exchange and restraint.'],
     ['humiliation', 6700, 'The target becomes inclined to mock another participant or make themselves the butt of a joke, as appropriate.'],
-    ['orgasm denial', 3200, 'The target wants to draw out the anticipation and pause the encounter before the tension breaks, if the other participant agrees.', NEARBY],
+    ['orgasm denial', 3200, 'The target becomes inclined to delay or deny climax as part of the current dynamic.', NEARBY],
 ]);
 add('Dynamics', 'Relationships', [
     ['netorare', 44700, ['The target believes a partner is being unfaithful and has a conflicted but intrigued reaction.', 'The target believes they are the unfaithful partner and enjoys the imagined betrayal.'], NEARBY],

@@ -196,7 +196,7 @@ export function nextBeat(state, history) {
 
 export function stopRewrites(state, history) {
     const active = activeEffects(history);
-    const summary = active.map(({id, target, effect}) => ({id, target, effect}));
+    const summary = active.map(beat => ({ id: beat.id, target: beat.target }));
     const hadScene = Boolean(active.length || state.manualPlot || nextBeat(state, history) || state.reaction || history.events.some(event => event.beat));
     // Keep an unacknowledged ending if a second stop arrives before the reply.
     if (hadScene) state.ending = { id: newId(), effects: summary };

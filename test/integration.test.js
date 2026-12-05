@@ -109,11 +109,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const firstPlan = view().state.plan;
         assert.equal(firstPlot, 'The light catches the new frames. Rin takes the case back to its owner to collect the reward.');
         assert.equal(view().state.plotDraft, firstPlot);
-        const plotSlots = JSON.parse(requests[0].prompt[0].content).slots;
-        assert.deepEqual(plotSlots.map(slot => slot.slot), [1,2]);
-        assert.match(plotSlots[0].effect, /glasses/);
-        assert.match(plotSlots[1].effect, /record/);
-        assert.ok(plotSlots.every(slot => !Object.hasOwn(slot, 'tag')));
+        assert.deepEqual(JSON.parse(requests[0].prompt[0].content).slots.map(slot => slot.tag), ['glasses','filming']);
         const generate = fixture.generate;
         const output = await generate.call(fixture, {});
         for (const [response, error] of [
@@ -586,18 +582,6 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         prepare();
         assert.match(ctx.injection, /briefly portray the persona/);
         assert.match(ctx.injection, /decisions and consent to the player/);
-        listeners.get('GENERATION_STOPPED')();
-
-        await handle('clear');
-        await handle('add', {key:'big-penis', value:'char'});
-        await handle('add', {key:'orgasm-denial', value:'char'});
-        await handle('plot-draft', {value:'Rin tries on a new outfit.'});
-        view().state.plan.beats[0].effect = 'The target’s penis becomes larger.';
-        view().state.plan.beats[1].effect = 'The target wants to deny orgasm.';
-        prepare();
-        assert.match(ctx.injection, /fit of their clothing/);
-        assert.match(ctx.injection, /draw out the anticipation/);
-        assert.doesNotMatch(ctx.injection, /penis|orgasm/i);
         listeners.get('GENERATION_STOPPED')();
     } finally {
         globalThis.fetch = originalFetch;

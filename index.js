@@ -554,7 +554,6 @@ async function generatePlot(reuse = false, origin) {
         'Write a concise English synopsis for a story featuring fictional adults. Show the opening, how the situation develops over several exchanges, and a later complication or payoff. Use plain present-tense prose and concrete actions.',
         'Before writing, answer these questions privately: Why does the first change happen here and now? Where or from whom does it come? How does it cause, reveal or change the next effect? What detail ties the surprise to this chat? How does the character plausibly react, and what does that reaction lead to later?',
         'Use the answers to invent one premise connecting the assigned effects. A single event or object can explain several tags. With one tag, find an unusual use or consequence. Show surprise, hesitation, curiosity or disbelief when it fits the character. Keep the synopsis focused on what happens, with no tag-by-tag inventory, dialogue, decorative prose or answers to the planning questions.',
-        'Use ordinary language. For physical changes, describe visible consequences such as how clothing fits, how someone moves, or what they do about the change. Leave intimate activity off-page and describe its story consequences. Use observable events for timing cues.',
         WEBSITE,
         SCENE_BOUNDARIES,
         'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
@@ -566,10 +565,10 @@ async function generatePlot(reuse = false, origin) {
         solo: Boolean(state.solo), participants, dialogue: outputContext(ctx),
         customInstructions: state.plotInstructions?.trim() || undefined,
         authorOutline: extendsPlan && !reuse ? state.manualPlot || undefined : undefined,
-        completed: history.events.filter(event => event.beat).slice(-12).map(({beat}) => ({ target: who(state, beat.target), effect: describeEffect(beat) })),
-        active: activeEffects(history).map(beat => ({ target: who(state, beat.target), effect: describeEffect(beat) })),
+        completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
+        active: activeEffects(history).map(effect => ({ target: who(state, effect.target), effect: effect.effect })),
         slots: input.map((item, index) => ({
-            slot: index + 1, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
+            slot: index + 1, tag: TAG_BY_ID.get(item.id).label, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
             conditional: Boolean(TAG_BY_ID.get(item.id).conditional),
         })),
     };
@@ -627,15 +626,9 @@ function setPrompt(value) {
     getContext().setExtensionPrompt(PROMPT_ID, value, extension_prompt_types.IN_CHAT, 1, false, extension_prompt_roles.SYSTEM);
 }
 
-function describeEffect(beat) {
-    const effect = TAG_BY_ID.get(beat.id)?.effect;
-    // Keep a saved variant for tags with several outcomes, but load fixed descriptions from the current catalogue.
-    return typeof effect === 'string' ? effect : (beat.effect ?? effect?.[0] ?? '');
-}
-
 function realityLine(state, beat) {
     const tag = TAG_BY_ID.get(beat.id);
-    const line = who(state, beat.target) + ' — ' + describeEffect(beat);
+    const line = who(state, beat.target) + ' — ' + beat.effect;
     return tag.awareness === 'unaware' ? line + ' The affected participant does not notice the rewrite.' : line;
 }
 
@@ -874,7 +867,7 @@ function prepareGeneration(type, _, dryRun) {
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
     if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
-        + ending.effects.map(beat => who(state, beat.target) + ' — ' + describeEffect(beat)).join(', '));
+        + ending.effects.map(beat => who(state, beat.target) + ' — ' + TAG_BY_ID.get(beat.id)?.label).join(', '));
     if (!ending && state.manualPlot) instructions.push('Author’s plot for this chat. Use the outline as a direction for later replies. Stay with the current moment and respect the scheduled timing:\n' + state.manualPlot);
     if (canCancel) instructions.push('If the character chooses to end all rewrites, play the return to normal in this reply and put ' + CANCEL_MARKER + ' on a separate final line. This takes priority over any scheduled beat.');
     if (!ending && reaction) instructions.push(
