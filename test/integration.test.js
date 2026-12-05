@@ -106,17 +106,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('gender', { key: 'user', value: 'male' });
         await handle('generate');
         assert.equal(requests.length, 1);
-        assert.equal(requests[0].responseLength, 2048);
+        assert.equal(requests[0].responseLength, 6000);
         assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, undefined);
         assert.equal(JSON.parse(requests[0].prompt[0].content).customInstructions, 'Use the old station.');
-        assert.match(requests[0].systemPrompt, /what does each of them know or want right now/);
-        assert.match(requests[0].systemPrompt, /show what brings it about before it happens/);
+        assert.match(requests[0].systemPrompt, /short present-tense stage directions under Setup, Developments, and Payoff/);
+        assert.match(requests[0].systemPrompt, /what causes each change/);
         assert.match(requests[0].systemPrompt, /use exactly the supplied slot IDs/);
         const formatExample = JSON.parse(requests[0].systemPrompt.split('\n').at(-1));
         const { readPlot, snapshotSelection } = await import('../engine.js');
-        const exampleBeats = readPlot(JSON.stringify(formatExample),
-            snapshotSelection([{id:'glasses',target:'char'}, {id:'latex',target:'char'}])).beats;
-        assert.deepEqual(exampleBeats.map(({cooldown, trigger}) => ({cooldown, trigger})), [
+        const parsedExample = readPlot(JSON.stringify(formatExample),
+            snapshotSelection([{id:'glasses',target:'char'}, {id:'latex',target:'char'}]));
+        assert.match(parsedExample.synopsis, /\n\nDevelopments\n/);
+        assert.deepEqual(parsedExample.beats.map(({cooldown, trigger}) => ({cooldown, trigger})), [
             {cooldown:0, trigger:''}, {cooldown:3, trigger:'Rin lifts the lid'},
         ]);
         assert.match(requests[0].systemPrompt, /gradual progression across replies/);
@@ -167,6 +168,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         plotAttempts = 0;
         fixture.generate = async request => {
             if (++plotAttempts === 1) return partialResponse;
+            assert.equal(request.responseLength, 6000);
             assert.deepEqual(JSON.parse(request.prompt[0].content).missingFromPreviousReply, [2]);
             assert.match(request.systemPrompt, /complete replacement synopsis/);
             return output;
@@ -216,17 +218,70 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         fixture.generate = async () => JSON.stringify({synopsis:boundarySynopsis + ' Go.', beats:boundaryBeats});
         await assert.rejects(() => handle('generate'), /500 tokens/);
         fixture.generate = generate;
-        await handle('generate', {value:'reuse'});
+        await handle('generate');
         const regenerated = JSON.parse(requests.at(-1).prompt[0].content);
         assert.equal(regenerated.authorOutline, undefined);
         assert.equal(regenerated.customInstructions, 'Use the old station.');
         assert.doesNotMatch(JSON.stringify(requests), /slap-reaction|\brape\b/i);
         assert.equal(view().state.plan.beats.length, 2);
         assert.match(requests[0].systemPrompt, /in English/);
-        fixture.generate = async request => request.responseLength === 8 ? 'OTHER'
-            : output.replaceAll(opening, 'Персонаж находит старые очки.');
-        await assert.rejects(() => handle('generate'), /English/);
+
+        await handle('add', { key:'prostitution', value:'char' });
+        const newScene = 'Rin treats the meeting as a visit with a client.';
+        fixture.generate = async request => {
+            const brief = JSON.parse(request.prompt[0].content);
+            assert.deepEqual(Object.keys(brief).sort(), ['customInstructions', 'dialogue', 'participants', 'slots', 'solo']);
+            assert.deepEqual(brief.dialogue.map(({text}) => text), ctx.chat.filter(message => !message.is_system).slice(-5).map(message => message.mes));
+            assert.equal(brief.slots.length, 3);
+            assert.match(brief.slots[2].effect, /only their work history and how they see this encounter/);
+            assert.ok(!request.prompt[0].content.includes(firstPlot));
+            return JSON.stringify({synopsis: synopsis + ' ' + newScene, beats: [...plotBeats, {slot:3, cooldown:0, excerpt:newScene}]});
+        };
+        await handle('generate');
+        prepare();
+        assert.match(ctx.injection, /Carry over the established setting, props, appearance, clothes and personality/);
+        assert.match(ctx.injection, /Slot 3: prostitution \(Rin\).*only their work history/);
+        listeners.get('GENERATION_STOPPED')();
+        await handle('skip', {index:2});
+
+        const persona = view().state.subjects.user;
+        const originalName = persona.name;
+        persona.name = 'Юми';
+        const namedOpening = 'The light catches the new frames as Rin looks at Юми.';
+        const namedBeats = plotBeats.map(beat => beat.slot === 1 ? {...beat, excerpt:namedOpening}
+            : {...beat, trigger:'Rin looks at Юми'});
+        const namedSynopsis = synopsis.replace(opening, namedOpening);
+        fixture.generate = async request => {
+            assert.notEqual(request.responseLength, 8, 'An English plot with a Cyrillic name needs no language request');
+            return JSON.stringify({synopsis:namedSynopsis, beats:namedBeats});
+        };
+        await handle('generate');
+        assert.equal(view().state.plotDraft, namedSynopsis);
+        assert.equal(view().state.plan.beats[1].trigger, 'Rin looks at Юми');
+
+        const russianOpening = 'Юми находит старые очки.';
+        const russianEnding = 'Казуя замечает, что их снимали.';
+        const russianSynopsis = russianOpening + '\n\n' + russianEnding;
+        const russianTrigger = 'Казуя замечает камеру';
+        let russianRequests = 0;
+        fixture.generate = async request => {
+            russianRequests++;
+            assert.equal(request.responseLength, 6000);
+            return JSON.stringify({
+                synopsis: russianSynopsis,
+                beats: [
+                    {slot:1, cooldown:0, excerpt:russianOpening},
+                    {slot:2, cooldown:6, trigger:russianTrigger, excerpt:russianEnding},
+                ],
+            });
+        };
+        await handle('generate');
+        assert.equal(russianRequests, 1);
+        assert.equal(view().state.plotDraft, russianSynopsis);
+        assert.equal(view().state.plan.beats[1].trigger, russianTrigger);
+        persona.name = originalName;
         fixture.generate = generate;
+        await handle('generate');
         ctx.chat.push({is_user:true, mes:'Temporary queue edit.'});
         listeners.get('MESSAGE_SENT')();
         await handle('skip',{index:1});

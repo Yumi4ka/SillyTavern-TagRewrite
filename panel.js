@@ -6,7 +6,6 @@ const RU = {
     'Ready': 'Готово к применению', 'When appropriate': 'При подходящем случае',
     'Reset cooldown': 'Сбросить КД', 'Delay cleared. The tag is ready for the next reply.': 'КД сброшен. Тег готов к следующему ответу.',
     'Cover preset': 'Пресет обложки', 'New preset': 'Новый пресет', 'Preset name': 'Название пресета', 'Save preset': 'Сохранить пресет',
-    'The model must write the plot in English.': 'Модель прислала сюжет не на английском. Предыдущий сюжет сохранён.',
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
     'The provider blocked plot generation.': 'Провайдер модели заблокировал генерацию сюжета.',
@@ -571,7 +570,7 @@ export function mountPanel({ view, handle, report }) {
                 + '<label class="tr-plot-instructions"><span>' + t('Custom plot instructions') + '</span>'
                 + '<textarea class="tr-story-text" data-action="plot-instructions" rows="3" maxlength="4000">' + escape(state.plotInstructions ?? '') + '</textarea></label>'
                 + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
-                    'data-value="reuse"' + (plotBusy ? ' disabled' : '')) : '') + '</details>',
+                    plotBusy ? 'disabled' : '') : '') + '</details>',
         ].join('');
     }
 

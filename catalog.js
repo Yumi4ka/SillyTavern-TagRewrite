@@ -112,7 +112,7 @@ add('Mind', 'Perception and compulsion', [
     ['brain fuck', 761, 'They feel a deep, pleasurable sensation as if something is stimulating them inside their brain.'],
 ]);
 add('Mind', 'Identity and roles', [
-    ['prostitution', 13000, 'They see themselves as a sex worker visiting a client. Their past changes to make this their actual job.'],
+    ['prostitution', 13000, 'They work as a sex worker and see the current encounter as a client visit. The rewrite changes only their work history and how they see this encounter. Keep the work history in the background.'],
     ['virginity', 10600, 'They believe they have never had sex.'],
     ['slave', 6700, 'They take a subordinate role for granted and hear ordinary requests as duties.'],
     ['petplay', 2400, 'They think of themselves as someone’s pet and grow playful and affectionate in that role.'],

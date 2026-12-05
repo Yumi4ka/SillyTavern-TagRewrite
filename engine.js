@@ -123,13 +123,13 @@ export function readPlot(output, input) {
     if (refusal.test(text)) throw declined();
     let parsed;
     try { parsed = JSON.parse(text); } catch { throw invalid(); }
-    const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim().replace(/\s+/g, ' ') : '';
+    const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim().replace(/\r\n?/g, '\n') : '';
     if (refusal.test(synopsis)) throw declined();
     if (!synopsis || reasoning.test(synopsis)) throw invalid();
     if (!Array.isArray(parsed.beats) || parsed.beats.length > input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
     const bySlot = new Map();
     const covered = new Set();
-    const synopsisText = synopsis.toLowerCase();
+    const synopsisText = synopsis.replace(/\s+/g, ' ').toLowerCase();
     for (const raw of parsed.beats) {
         const slot = typeof raw?.slot === 'string' && /^\d+$/.test(raw.slot) ? Number(raw.slot) : raw?.slot;
         const supplied = raw?.cooldown ?? 0;
