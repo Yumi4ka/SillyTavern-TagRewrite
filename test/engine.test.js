@@ -71,6 +71,12 @@ test('chat title and plot output honor the word cap and slot order', () => {
     assert.equal(beats[1].trigger, 'later');
     assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":"2"}]}', input), /invalid plot format/);
     assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":3}]}', input), /invalid plot format/);
+    const three = snapshotSelection([selected('glasses'), selected('maid'), selected('filming')]);
+    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":1,"cooldown":0}]}', three), error => {
+        assert.deepEqual(error.slots, [2,3]);
+        assert.match(error.message, /maid, filming/);
+        return true;
+    });
 });
 
 test('one listing paragraph can schedule seven tags without a paragraph per tag', () => {

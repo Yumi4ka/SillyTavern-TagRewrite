@@ -106,6 +106,14 @@ function cleanOutput(output) {
     return String(output ?? '').replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, '').trim();
 }
 
+export class MissingPlotSlotsError extends Error {
+    constructor(slots, input) {
+        const tags = slots.map(slot => TAG_BY_ID.get(input[slot - 1].id).label);
+        super('The model left out these tags: ' + tags.join(', ') + '.');
+        this.slots = slots;
+    }
+}
+
 export function readPlot(output, input) {
     const invalid = () => new Error('The model returned an invalid plot format.');
     let parsed;
@@ -113,7 +121,7 @@ export function readPlot(output, input) {
     const unacceptable = /<\/?(?:think|thinking|reasoning|analysis)\b|^(?:as an ai\b|(?:i['’]m sorry[, .!]*(?:but )?)?i (?:cannot|can['’]t|am unable to) (?:assist|help|comply|generate|write|provide|fulfill)|(?:извините[, .!]*(?:но )?)?я не могу (?:помочь|выполнить (?:этот|ваш) запрос|создать такой|написать такой)|(?:analysis|reasoning|chain of thought)\s*:)/i;
     const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim() : '';
     if (!synopsis || unacceptable.test(synopsis)) throw invalid();
-    if (!Array.isArray(parsed.beats) || parsed.beats.length !== input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
+    if (!Array.isArray(parsed.beats) || parsed.beats.length > input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
     const bySlot = new Map();
     for (const raw of parsed.beats) {
         const slot = typeof raw?.slot === 'string' && /^\d+$/.test(raw.slot) ? Number(raw.slot) : raw?.slot;
@@ -127,7 +135,10 @@ export function readPlot(output, input) {
         const trigger = TAG_BY_ID.get(item.id).conditional || cooldown > 0 ? (raw.trigger ?? '').trim() : '';
         bySlot.set(slot, {...item, cooldown, trigger});
     }
-    const beats = input.map((_, index) => bySlot.get(index + 1));
+    const slots = input.map((_, index) => index + 1);
+    const missing = slots.filter(slot => !bySlot.has(slot));
+    if (missing.length) throw new MissingPlotSlotsError(missing, input);
+    const beats = slots.map(slot => bySlot.get(slot));
     return { synopsis: synopsis.replace(/\s+/g, ' '), beats };
 }
 

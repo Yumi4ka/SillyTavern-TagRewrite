@@ -14,7 +14,7 @@ import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
     META, APPLIED_MARKER, CANCEL_MARKER, ROLES, newId, bootState, targetsFor, randomSelection, snapshotSelection,
-    readTitle, readPlot, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites, clearScene,
+    readTitle, readPlot, MissingPlotSlotsError, timeline, stampMessage, clearStamp, nextBeat, activeEffects, includesPenetrationConflict, pendingBeats, stopRewrites, clearScene,
 } from './engine.js';
 import { mountPanel } from './panel.js';
 
@@ -554,7 +554,7 @@ async function generatePlot(reuse = false, origin) {
         WEBSITE,
         'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
         'Use the chat and completed effects for continuity. Follow the custom plot instructions if supplied. If a plot is supplied for continuation, weave the new effects into it. Keep assigned targets, solo mode and player control of the persona.',
-        'Return only JSON with two fields: "synopsis" contains the entire reader-facing paragraph, and "beats" contains timing metadata. Example shape: {"synopsis":"…","beats":[{"slot":1,"cooldown":0}]}. Keep the synopsis within 500 tokens.',
+        'Return only a JSON object with "synopsis" and "beats". Keep the synopsis within 500 tokens and account for every selected effect, including delayed effects. Each beat object contains "slot", "cooldown", and an optional "trigger".',
         'Return exactly one entry for each supplied slot ID. Use cooldown 0 for the opening change. Give later effects a cooldown of 1–20 replies from the same start. Include a short concrete "trigger" in English for a delayed or conditional effect. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
     ].join(' ');
     const prompt = {
@@ -575,7 +575,24 @@ async function generatePlot(reuse = false, origin) {
     jobs.set('plot', identity);
     ui?.refresh();
     try {
-        const { synopsis, beats } = readPlot(await askModel(preferences(), system, prompt, 2048, true), input);
+        const prefs = preferences();
+        let plot;
+        try {
+            plot = readPlot(await askModel(prefs, system, prompt, 2048, true), input);
+        } catch (error) {
+            if (!(error instanceof MissingPlotSlotsError)) throw error;
+            const live = matchState(identity);
+            if (enabledAt !== enableEpoch || !live || !findAnchor(getContext(), anchor)
+                || live.draftVersion !== version || live.plotRevision !== revision || live.plan?.id !== previousId) return;
+            ui?.status('The model missed some tags. Retrying…');
+            const retry = {
+                ...prompt,
+                missingFromPreviousReply: error.slots,
+            };
+            const correction = system + '\nWrite a complete replacement synopsis that includes the effects missing from the previous reply. Return a full beats array covering all requested slots, including the ones that were already present.';
+            plot = readPlot(await askModel(prefs, correction, retry, 2048, true), input);
+        }
+        const { synopsis, beats } = plot;
         if (await getTokenCountAsync(synopsis, 0) > 500) throw new Error('The plot exceeds 500 tokens.');
         await requireEnglish(synopsis, beats, preferences());
         if (enabledAt !== enableEpoch) return;

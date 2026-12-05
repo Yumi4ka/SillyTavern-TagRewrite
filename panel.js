@@ -9,6 +9,7 @@ const RU = {
     'The model must write the plot in English.': 'Модель прислала сюжет не на английском. Предыдущий сюжет сохранён.',
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
+    'The model missed some tags. Retrying…': 'Модель пропустила часть тегов. Повторяю запрос…',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
     'Generation ended before the model finished the plot.': 'Модель исчерпала лимит генерации до того, как дописала сюжет.',
     'Wait for the current model request to finish.': 'Дождись ответа на текущий запрос.',
@@ -109,6 +110,8 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
 function translateText(key, locale) {
     if (locale !== 'ru') return key;
     if (RU[key]) return RU[key];
+    const missing = /^The model left out these tags: (.+)\.$/.exec(key);
+    if (missing) return 'Модель пропустила теги: ' + missing[1] + '. Предыдущий сюжет сохранён.';
     const gender = /^Set gender for (.+) in Settings\.$/.exec(key);
     if (gender) return 'Открой настройки и укажи пол для «' + gender[1] + '».';
     const available = /^(\d+) eligible types\./.exec(key);

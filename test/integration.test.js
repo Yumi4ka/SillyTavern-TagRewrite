@@ -127,6 +127,27 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(view().state.manualPlot, firstPlot);
             assert.equal(view().state.plan, firstPlan);
         }
+        const partial = {synopsis:'The light catches the new frames.', beats:[{slot:1,cooldown:0}]};
+        const partialResponse = {choices:[{finish_reason:'stop',message:{content:JSON.stringify(partial)}}]};
+        let plotAttempts = 0;
+        fixture.generate = async () => { plotAttempts++; return partialResponse; };
+        await assert.rejects(() => handle('generate'), /left out these tags: filming/);
+        assert.equal(plotAttempts, 2);
+        assert.equal(view().state.plan, firstPlan);
+        assert.equal(view().state.plotDraft, firstPlot);
+
+        plotAttempts = 0;
+        fixture.generate = async request => {
+            if (++plotAttempts === 1) return partialResponse;
+            assert.deepEqual(JSON.parse(request.prompt[0].content).missingFromPreviousReply, [2]);
+            assert.match(request.systemPrompt, /complete replacement synopsis/);
+            return output;
+        };
+        await handle('generate');
+        assert.equal(plotAttempts, 2);
+        assert.equal(view().state.plotDraft, firstPlot);
+        assert.deepEqual(view().state.plan.beats.map(beat => beat.cooldown), [0,6]);
+
         const reasoning = 'Deliberating. '.repeat(650);
         for (const response of [
             '<think>' + reasoning + '</think>\n' + output,
