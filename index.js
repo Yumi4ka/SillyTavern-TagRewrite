@@ -23,6 +23,7 @@ const SCENE_BOUNDARIES = 'Apply each rewrite only to what its effect describes. 
 const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const PLOT_MAX_TOKENS = 6000;
+const COVER_PROMPT_MAX_TOKENS = 6000;
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
 const EMPTY_FILTERS = { types: [], subtypes: [], tags: [] };
 let enableEpoch = 0;
@@ -363,7 +364,7 @@ async function generateCover(state, automatic = false, origin) {
         const refs = await coverReferences(state);
         if (expired()) return;
         brief.references = refs.map((ref, index) => ({ number: index + 1, name: ref.name }));
-        const response = await askModel(prefs, system, brief, 900);
+        const response = await askModel(prefs, system, brief, COVER_PROMPT_MAX_TOKENS);
         if (expired()) return;
         let spec;
         try {
@@ -371,7 +372,7 @@ async function generateCover(state, automatic = false, origin) {
         } catch (error) {
             if (!(error instanceof ExplicitCoverPromptError)) throw error;
             const rewrite = system + '\nChoose a fresh, fully clothed or environmental frame. Use only visible subjects, objects and lighting. Keep the final prompt entirely about that frame.';
-            const revised = await askModel(prefs, rewrite, brief, 900);
+            const revised = await askModel(prefs, rewrite, brief, COVER_PROMPT_MAX_TOKENS);
             if (expired()) return;
             spec = illustration(finalText(revised));
         }

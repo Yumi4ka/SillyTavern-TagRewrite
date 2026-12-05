@@ -587,6 +587,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                     assert.deepEqual(brief.dialogue.map(item => item.text), expected);
                     return {content:'Sunset at the arcade'};
                 }
+                assert.equal(tokens, 6000);
                 assert.match(messages[0].content, /Ink style/);
                 assert.match(messages[0].content, /Wide shot/);
                 assert.ok(messages[0].content.includes(COVER_SCENE_GUIDANCE));
