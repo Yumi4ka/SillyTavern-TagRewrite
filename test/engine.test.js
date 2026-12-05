@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TAGS, TAG_BY_ID } from '../catalog.js';
 import {
     bootState, targetsFor, randomSelection, snapshotSelection, readTitle, readPlot,
-    timeline, stampMessage, nextBeat, activeEffects,
+    timeline, stampMessage, nextBeat, activeEffects, includesPenetrationConflict,
 } from '../engine.js';
 
 const profiles = { char: 'male', user: 'female' };
@@ -15,6 +15,9 @@ test('the catalogue has unique tag IDs and the local reaction is never planned',
     assert.equal(TAGS.length, TAG_BY_ID.size);
     assert.equal(TAG_BY_ID.get('slap-reaction').label, 'rape');
     assert.deepEqual(snapshotSelection([selected('slap-reaction')]), []);
+    assert.equal(TAG_BY_ID.get('foot-licking').label, 'foot fetish');
+    assert.equal(TAG_BY_ID.get('orgasm-denial').label, 'edging');
+    assert.equal(TAG_BY_ID.get('drugs').label, 'intoxication');
 });
 
 test('a roll returns the requested number of distinct eligible types', () => {
@@ -53,15 +56,44 @@ test('gender-sensitive effects and solo variants resolve independently', () => {
     const state = create();
     assert.deepEqual(targetsFor(TAG_BY_ID.get('yuri'), state, profiles), ['user']);
     assert.deepEqual(targetsFor(TAG_BY_ID.get('dominance'), state, profiles), ['char', 'user']);
+    for (const id of ['big-penis', 'cuntboy', 'gyaru-oh']) {
+        assert.deepEqual(targetsFor(TAG_BY_ID.get(id), state, profiles), ['char']);
+    }
     state.solo = 'user';
     assert.deepEqual(targetsFor(TAG_BY_ID.get('body-swap'), state, profiles), []);
-    assert.match(snapshotSelection([selected('milf', 'user')], () => 0.9, true)[0].effect, /target gains/);
+    const tag = TAG_BY_ID.get('milf');
+    assert.equal(snapshotSelection([selected('milf', 'user')], () => 0.9, true)[0].effect, tag.soloEffect);
+    assert.notEqual(tag.soloEffect, tag.effect[1]);
+    assert.deepEqual(targetsFor(TAG_BY_ID.get('sister'), state, profiles), []);
+    assert.deepEqual(targetsFor(TAG_BY_ID.get('glory-hole'), state, profiles), []);
+});
+
+test('conditional transformations retain their cues and respect no penetration', () => {
+    const input = snapshotSelection([selected('pregnant'), selected('inflation')]);
+    const { beats } = readPlot(JSON.stringify({
+        synopsis: 'The rite starts a pregnancy. The potion makes the abdomen swell.',
+        beats: [
+            {slot: 1, cooldown: 0, trigger: 'The rite concludes', excerpt: 'The rite starts a pregnancy'},
+            {slot: 2, cooldown: 0, trigger: 'The drink takes effect', excerpt: 'The potion makes the abdomen swell'},
+        ],
+    }), input);
+    assert.deepEqual(beats.map(beat => beat.trigger), ['The rite concludes', 'The drink takes effect']);
+    const history = timeline([], create());
+    for (const id of ['stomach-deformation', 'all-the-way-through', 'strap-on', 'large-insertions']) {
+        assert.equal(includesPenetrationConflict([selected('no-penetration', 'scene'), selected(id)], history), true);
+    }
 });
 
 test('chat title and plot output honor the word cap and slot order', () => {
     assert.equal(readTitle('Title: one two three four five six seven eight nine ten eleven'), 'one two three four five six seven eight nine ten');
     const input = snapshotSelection([selected('glasses'), selected('ahegao')]);
-    const { synopsis, beats } = readPlot('{"synopsis":"The door opens.","beats":[{"slot":"2","trigger":"later","cooldown":"20"},{"slot":1,"trigger":"The bell rings","cooldown":5}]}', input);
+    const { synopsis, beats } = readPlot(JSON.stringify({
+        synopsis: 'The door opens.',
+        beats: [
+            {slot:'2', trigger:'later', cooldown:'20', excerpt:'The door opens'},
+            {slot:1, trigger:'The bell rings', cooldown:5, excerpt:'The door opens'},
+        ],
+    }), input);
     assert.equal(synopsis, 'The door opens.');
     assert.deepEqual(beats.map(beat => beat.cooldown), [5, 20]);
     for (const cooldown of [-1, 21, 5.5]) {
@@ -72,7 +104,7 @@ test('chat title and plot output honor the word cap and slot order', () => {
     assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":"2"}]}', input), /invalid plot format/);
     assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":3}]}', input), /invalid plot format/);
     const three = snapshotSelection([selected('glasses'), selected('maid'), selected('filming')]);
-    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":1,"cooldown":0}]}', three), error => {
+    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":1,"cooldown":0,"excerpt":"The door opens"}]}', three), error => {
         assert.deepEqual(error.slots, [2,3]);
         assert.match(error.message, /maid, filming/);
         return true;
@@ -81,11 +113,18 @@ test('chat title and plot output honor the word cap and slot order', () => {
 
 test('one listing paragraph can schedule seven tags without a paragraph per tag', () => {
     const selection = snapshotSelection(['glasses','filming','maid','elf','crying','stockings','time-stop'].map(id => selected(id)));
-    const synopsis = 'Two rival hosts book the same suite for a private audition. The casting sheet lists them as partners.';
-    const output = {synopsis, beats:[1, 2, 4, 5, 3, 7, 6].map(slot => ({slot, cooldown:slot - 1}))};
+    const excerpts = ['New glasses sharpen the view', 'a hidden camera records it', 'wears a maid uniform', 'ears taper into points',
+        'tears rise', 'stockings appear', 'the clock and everyone around it freeze'];
+    const synopsis = 'New glasses sharpen the view while a hidden camera records it. Rin wears a maid uniform as her ears taper into points. Suddenly tears rise, stockings appear, and the clock and everyone around it freeze.';
+    const output = {synopsis, beats:[1, 2, 4, 5, 3, 7, 6].map(slot => ({slot, cooldown:slot - 1, excerpt:excerpts[slot - 1]}))};
     const plot = readPlot(JSON.stringify(output), selection);
     assert.equal(plot.synopsis, synopsis);
     assert.deepEqual(plot.beats.map(beat => beat.cooldown), [0,1,2,3,4,5,6]);
+    const required = readPlot(JSON.stringify({
+        synopsis, beats: [{slot:1, cooldown:0, excerpt:excerpts[0], trigger:'Rin opens the case'}],
+    }), [{...selection[0], requestedCooldown:3}]);
+    assert.equal(required.beats[0].cooldown, 3);
+    assert.equal(required.beats[0].trigger, 'Rin opens the case');
 });
 
 test('effects follow the active swipe and cooldown counts completed replies', () => {

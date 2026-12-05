@@ -12,6 +12,7 @@ const RU = {
     'The provider blocked plot generation.': 'Провайдер модели заблокировал генерацию сюжета.',
     'The model missed some tags. Retrying…': 'Модель пропустила часть тегов. Повторяю запрос…',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
+    'The text model included explicit terms in the cover prompt.': 'Текстовая модель добавила откровенные слова в промпт обложки.',
     'Generation ended before the model finished the plot.': 'Модель исчерпала лимит генерации до того, как дописала сюжет.',
     'Wait for the current model request to finish.': 'Дождись ответа на текущий запрос.',
     'Select at least one plot tag.': 'Выбери хотя бы один тег.',

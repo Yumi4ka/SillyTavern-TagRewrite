@@ -116,13 +116,20 @@ export class MissingPlotSlotsError extends Error {
 
 export function readPlot(output, input) {
     const invalid = () => new Error('The model returned an invalid plot format.');
+    const declined = () => new Error('The model declined to write the plot.');
+    const refusal = /^(?:as an ai\b|(?:i['’]m sorry[, .!]*(?:but )?)?i (?:cannot|can['’]t|am unable to) (?:assist|help|comply|generate|write|provide|fulfill)|(?:извините[, .!]*(?:но )?)?я не могу (?:помочь|выполнить (?:этот|ваш) запрос|создать такой|написать такой))/i;
+    const reasoning = /<\/?(?:think|thinking|reasoning|analysis)\b|^(?:analysis|reasoning|chain of thought)\s*:/i;
+    const text = String(output).trim();
+    if (refusal.test(text)) throw declined();
     let parsed;
-    try { parsed = JSON.parse(String(output).trim()); } catch { throw invalid(); }
-    const unacceptable = /<\/?(?:think|thinking|reasoning|analysis)\b|^(?:as an ai\b|(?:i['’]m sorry[, .!]*(?:but )?)?i (?:cannot|can['’]t|am unable to) (?:assist|help|comply|generate|write|provide|fulfill)|(?:извините[, .!]*(?:но )?)?я не могу (?:помочь|выполнить (?:этот|ваш) запрос|создать такой|написать такой)|(?:analysis|reasoning|chain of thought)\s*:)/i;
-    const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim() : '';
-    if (!synopsis || unacceptable.test(synopsis)) throw invalid();
+    try { parsed = JSON.parse(text); } catch { throw invalid(); }
+    const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim().replace(/\s+/g, ' ') : '';
+    if (refusal.test(synopsis)) throw declined();
+    if (!synopsis || reasoning.test(synopsis)) throw invalid();
     if (!Array.isArray(parsed.beats) || parsed.beats.length > input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
     const bySlot = new Map();
+    const covered = new Set();
+    const synopsisText = synopsis.toLowerCase();
     for (const raw of parsed.beats) {
         const slot = typeof raw?.slot === 'string' && /^\d+$/.test(raw.slot) ? Number(raw.slot) : raw?.slot;
         const supplied = raw?.cooldown ?? 0;
@@ -130,16 +137,21 @@ export function readPlot(output, input) {
         if (!Number.isInteger(slot) || slot < 1 || slot > input.length || bySlot.has(slot)
             || !Number.isInteger(cooldown) || cooldown < 0 || cooldown > 20
             || (raw.trigger != null && typeof raw.trigger !== 'string')
-            || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','trigger','cooldown'].includes(k))) throw invalid();
-        const item = input[slot - 1];
-        const trigger = TAG_BY_ID.get(item.id).conditional || cooldown > 0 ? (raw.trigger ?? '').trim() : '';
-        bySlot.set(slot, {...item, cooldown, trigger});
+            || (raw.excerpt != null && typeof raw.excerpt !== 'string')
+            || reasoning.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','trigger','cooldown','excerpt'].includes(k))) throw invalid();
+        if (refusal.test(raw.trigger?.trim() || '')) throw declined();
+        const excerpt = raw.excerpt?.trim().replace(/\s+/g, ' ').toLowerCase();
+        if (excerpt && synopsisText.includes(excerpt)) covered.add(slot);
+        const { requestedCooldown, ...item } = input[slot - 1];
+        const delay = requestedCooldown ?? cooldown;
+        const trigger = TAG_BY_ID.get(item.id).conditional || delay > 0 ? (raw.trigger ?? '').trim() : '';
+        bySlot.set(slot, {...item, cooldown: delay, trigger});
     }
     const slots = input.map((_, index) => index + 1);
-    const missing = slots.filter(slot => !bySlot.has(slot));
+    const missing = slots.filter(slot => !covered.has(slot));
     if (missing.length) throw new MissingPlotSlotsError(missing, input);
     const beats = slots.map(slot => bySlot.get(slot));
-    return { synopsis: synopsis.replace(/\s+/g, ' '), beats };
+    return { synopsis, beats };
 }
 
 function messageStamp(message) {

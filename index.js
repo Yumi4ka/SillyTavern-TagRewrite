@@ -9,7 +9,7 @@ import { parseReasoningFromString } from '/scripts/reasoning.js';
 import { user_avatar } from '/scripts/personas.js';
 import { ChatCompletionService } from '/scripts/custom-request.js';
 import { baseUrl, saveCredential, discoverModels, profileModels, renderCover, coverReferences } from './connections.js';
-import { COVER_SCENE_GUIDANCE, DEFAULT_PROMPT, DEFAULT_STYLE, illustration } from './illustration.js';
+import { COVER_SCENE_GUIDANCE, DEFAULT_PROMPT, DEFAULT_STYLE, ExplicitCoverPromptError, illustration } from './illustration.js';
 import { saveBase64AsFile, timestampToMoment } from '/scripts/utils.js';
 import { TAGS, TAG_BY_ID } from './catalog.js';
 import {
@@ -19,7 +19,7 @@ import {
 import { mountPanel } from './panel.js';
 
 const WEBSITE = 'NHent AI is a website that changes reality.';
-const SCENE_BOUNDARIES = 'Treat each effect as a fictional change in the scene. When a tag affects attraction, perception or mood, let each participant choose how to respond. Keep intimate developments voluntary. If an effect would lead to involuntary intimacy, use its environmental, magical or emotional consequence as the plot point.';
+const SCENE_BOUNDARIES = 'Treat active rewrites as facts of the scene. A change in attraction, perception or mood shapes what a participant feels. Each participant chooses how to respond and whether to become intimate. If a situation leaves no room for a voluntary choice, follow its magical, physical or emotional consequences.';
 const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
@@ -253,7 +253,8 @@ function finalText(text) {
 function checkedPlot(response, api) {
     const choice = response?.choices?.[0];
     const reason = choice?.finish_reason ?? response?.stop_reason ?? response?.candidates?.[0]?.finishReason;
-    if (choice?.message?.refusal || response?.promptFeedback?.blockReason || ['content_filter','refusal','SAFETY'].includes(reason)) {
+    if (choice?.message?.refusal || response?.promptFeedback?.blockReason
+        || ['content_filter', 'refusal', 'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(reason)) {
         throw new Error('The provider blocked plot generation.');
     }
     let text;
@@ -364,15 +365,25 @@ async function generateCover(state, automatic = false, origin) {
         ui?.status('Preparing cover prompt…');
         const system = entered.replaceAll('{{getvar::styl}}', () => style)
             + '\n' + COVER_SCENE_GUIDANCE
-            + '\nYou are writing the final prompt for a separate image generator. Read the recent scene and cover instructions, choose one suitable frame, and compose a self-contained English image prompt. Incorporate the requested style into the prompt itself. When depicting a participant, identify their supplied avatar by its reference number. The image generator will receive only your prompt and the available reference images. Return one ILST img block with a single-quoted data-iig-instruction attribute containing JSON with prompt, aspect_ratio and image_size.';
+            + '\nThe frame rules above take priority over the style and other instructions. Write a self-contained English prompt for a separate image generator. Incorporate the requested style where it fits those rules. When depicting a participant, identify their supplied avatar by its reference number. Return one ILST img block with a single-quoted data-iig-instruction attribute containing JSON with prompt, aspect_ratio and image_size.';
         const brief = { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
-            style, scene: outputContext(ctx), outline: state.manualPlot || state.plan?.beats?.[0]?.text };
+            style, scene: outputContext(ctx), activeEffects: activeEffects(timeline(ctx.chat, state))
+                .map(beat => ({ target: who(state, beat.target), effect: beat.effect })) };
         const refs = await coverReferences(state);
         if (expired()) return;
         brief.references = refs.map((ref, index) => ({ number: index + 1, name: ref.name }));
         const response = await askModel(prefs, system, brief, 900);
         if (expired()) return;
-        const spec = illustration(finalText(response));
+        let spec;
+        try {
+            spec = illustration(finalText(response));
+        } catch (error) {
+            if (!(error instanceof ExplicitCoverPromptError)) throw error;
+            const rewrite = system + '\nChoose a fresh, fully clothed or environmental frame. Use only visible subjects, objects and lighting. Keep the final prompt entirely about that frame.';
+            const revised = await askModel(prefs, rewrite, brief, 900);
+            if (expired()) return;
+            spec = illustration(finalText(revised));
+        }
         if (matchState(identity)) ui?.status('Generating cover…');
         const config = await ensureModel(prefs, true);
         if (expired()) return;
@@ -540,7 +551,11 @@ async function generatePlot(reuse = false, origin) {
     const version = state.draftVersion;
     const revision = state.plotRevision;
     const epoch = state.epoch;
-    const input = snapshotSelection(state.selected, Math.random, Boolean(state.solo));
+    const input = snapshotSelection(state.selected, Math.random, Boolean(state.solo)).map(item => {
+        const cooldown = state.selected.find(selected => selected.id === item.id && selected.target === item.target)?.cooldown;
+        const requestedCooldown = Number.isInteger(cooldown) && cooldown >= 0 && cooldown <= 20 ? cooldown : undefined;
+        return {...item, requestedCooldown};
+    });
     if (!input.length) throw new Error('Select at least one plot tag.');
     const extendsPlan = state.plan && !state.plan.cancelled && input.some(item =>
         !state.plan.beats.some(beat => beat.id === item.id && beat.target === item.target));
@@ -551,25 +566,37 @@ async function generatePlot(reuse = false, origin) {
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
-        'Write a concise English synopsis for a story featuring fictional adults. Show the opening, how the situation develops over several exchanges, and a later complication or payoff. Use plain present-tense prose and concrete actions.',
-        'Before writing, answer these questions privately: Why does the first change happen here and now? Where or from whom does it come? How does it cause, reveal or change the next effect? What detail ties the surprise to this chat? How does the character plausibly react, and what does that reaction lead to later?',
-        'Use the answers to invent one premise connecting the assigned effects. A single event or object can explain several tags. With one tag, find an unusual use or consequence. Show surprise, hesitation, curiosity or disbelief when it fits the character. Keep the synopsis focused on what happens, with no tag-by-tag inventory, dialogue, decorative prose or answers to the planning questions.',
+        'Write one synopsis in English for a story featuring fictional adults. Show the opening, how the situation develops over several exchanges, and a later complication or payoff. Use plain present-tense prose and concrete actions.',
+        'Start with the scene. Where are the participants, what just happened, and what does each of them know or want right now?',
+        'Find a cause. What action, object or event already fits this scene? Use it to set up the first effect. Let one effect cause or set up another where it makes sense. If an effect calls for a cause, show what brings it about before it happens.',
+        'Follow the characters. How would this particular character respond? What can the player respond to before the next change? End the synopsis with a consequence that follows from the setup.',
         WEBSITE,
         SCENE_BOUNDARIES,
-        'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
+        'Plan a gradual progression across replies. Decide what can happen now and what needs setup or time. Keep gradual changes unfolding after they start.',
+        'Build every assigned effect into the synopsis itself, including delayed and conditional ones. Describe what each effect actually changes and how it matters later. A trigger or a beat entry alone does not count. Cooldowns control when effects play out in chat. The synopsis covers the full story.',
         'Use the chat and completed effects for continuity. Follow the custom plot instructions if supplied. If a plot is supplied for continuation, weave the new effects into it. Keep assigned targets, solo mode and player control of the persona.',
-        'Return only a JSON object with "synopsis" and "beats". Keep the synopsis within 500 tokens and account for every selected effect, including delayed effects. Each beat object contains "slot", "cooldown", and an optional "trigger".',
-        'Return exactly one entry for each supplied slot ID. Use cooldown 0 for the opening change. Give later effects a cooldown of 1–20 replies from the same start. Include a short concrete "trigger" in English for a delayed or conditional effect. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
+        'Return only a JSON object with "synopsis" and "beats". Aim for 300–500 tokens of synopsis, around 400. Use the space for setup, reactions and consequences. The beat metadata is separate from this length.',
+        'Return exactly one beat per slot ID with "slot", "cooldown", and "excerpt", an exact short quote from the synopsis where that effect is depicted. Keep any requestedCooldown. Otherwise use cooldown 0 for the opening change and 1–20 replies from the same start for later effects. Include "trigger" for each delayed or conditional effect and make it a concrete action or event that must happen first.',
+        'Format example for a request with two slots. In the actual reply, use exactly the supplied slot IDs and follow the synopsis length guidance above.\n' + JSON.stringify({
+            synopsis: 'Glasses appear on Rin. When Rin lifts the lid, a black latex outfit replaces his clothes.',
+            beats: [
+                { slot: 1, cooldown: 0, excerpt: 'Glasses appear on Rin' },
+                { slot: 2, cooldown: 3, trigger: 'Rin lifts the lid', excerpt: 'a black latex outfit replaces his clothes' },
+            ],
+        }),
     ].join(' ');
     const prompt = {
         solo: Boolean(state.solo), participants, dialogue: outputContext(ctx),
         customInstructions: state.plotInstructions?.trim() || undefined,
         authorOutline: extendsPlan && !reuse ? state.manualPlot || undefined : undefined,
-        completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
+        completed: history.events.filter(event => event.beat).slice(-12).map(({ beat }) => ({
+            target: who(state, beat.target), effect: beat.effect,
+        })),
         active: activeEffects(history).map(effect => ({ target: who(state, effect.target), effect: effect.effect })),
         slots: input.map((item, index) => ({
-            slot: index + 1, tag: TAG_BY_ID.get(item.id).label, target: who(state, item.target), effect: item.effect, alreadyHappened:fulfilledSlots.includes(index),
+            slot: index + 1, target: who(state, item.target), effect: item.effect, alreadyHappened: fulfilledSlots.includes(index),
             conditional: Boolean(TAG_BY_ID.get(item.id).conditional),
+            requestedCooldown: item.requestedCooldown,
         })),
     };
     const identity = chatIdentity(ctx, state);
@@ -593,17 +620,13 @@ async function generatePlot(reuse = false, origin) {
                 ...prompt,
                 missingFromPreviousReply: error.slots,
             };
-            const correction = system + '\nWrite a complete replacement synopsis that includes the effects missing from the previous reply. Return a full beats array covering all requested slots, including the ones that were already present.';
+            const correction = system + '\nWrite a complete replacement synopsis. Cover the missing slots in the prose and return a full beats array with a quote for every slot.';
             plot = readPlot(await askModel(prefs, correction, retry, 2048, true), input);
         }
         const { synopsis, beats } = plot;
         if (await getTokenCountAsync(synopsis, 0) > 500) throw new Error('The plot exceeds 500 tokens.');
         await requireEnglish(synopsis, beats, preferences());
         if (enabledAt !== enableEpoch) return;
-        for (const beat of beats) {
-            const requested = state.selected.find(item => item.id === beat.id && item.target === beat.target)?.cooldown;
-            if (Number.isInteger(requested) && requested >= 0 && requested <= 20) beat.cooldown = requested;
-        }
         const plan = { id: newId(), draftVersion: version, synopsis, beats, skipped: fulfilledSlots };
         const live = matchState(identity);
         if (!live) defer(identity, 'plot', { plan, version, previousId, revision, anchor });
@@ -615,6 +638,14 @@ async function generatePlot(reuse = false, origin) {
         } else if (live.epoch === epoch) {
             ui?.status('The tag selection changed. Generate a new plot with the current selection.', true);
         }
+    } catch (error) {
+        // Tavern's native Gemini route reports prompt blocks in the API error message.
+        for (let cause = error; cause instanceof Error; cause = cause.cause) {
+            if (/^Prompt was blocked due to\s*:/im.test(cause.message)) {
+                throw new Error('The provider blocked plot generation.', { cause: error });
+            }
+        }
+        throw error;
     } finally {
         jobs.delete('plot');
         ui?.refresh();
@@ -626,9 +657,13 @@ function setPrompt(value) {
     getContext().setExtensionPrompt(PROMPT_ID, value, extension_prompt_types.IN_CHAT, 1, false, extension_prompt_roles.SYSTEM);
 }
 
+function rewriteLabel(state, beat) {
+    return TAG_BY_ID.get(beat.id).label + ' (' + who(state, beat.target) + ')';
+}
+
 function realityLine(state, beat) {
     const tag = TAG_BY_ID.get(beat.id);
-    const line = who(state, beat.target) + ' — ' + beat.effect;
+    const line = rewriteLabel(state, beat) + ' — ' + beat.effect;
     return tag.awareness === 'unaware' ? line + ' The affected participant does not notice the rewrite.' : line;
 }
 
@@ -637,7 +672,7 @@ function deviceHeld(history) {
 }
 
 function deviceExclusions(filters = EMPTY_FILTERS) {
-    return {...filters, tags: filters.tags.filter(id => findDeviceTag(id))};
+    return {...filters, tags: filters.tags.flatMap(id => findDeviceTag(id)?.label ?? [])};
 }
 
 function deviceMenu(state, history, showCatalogue = true) {
@@ -671,7 +706,8 @@ function scheduleDevicePlot(state, receipt, action = 'generate') {
 
 function findDeviceTag(value) {
     const name = String(value ?? '').trim().toLowerCase();
-    return playableTags.find(tag => tag.label.toLowerCase() === name || tag.id === name);
+    const id = name.replaceAll(' ', '-');
+    return playableTags.find(tag => tag.label.toLowerCase() === name || tag.id === id);
 }
 
 function readDeviceActions(output, selectionOnly = false) {
@@ -760,7 +796,7 @@ async function operateDevice(command, state, receipt) {
         case 'exclude': {
             const scope = command.scope;
             requireValue(Object.hasOwn(EMPTY_FILTERS, scope) && typeof command.enabled === 'boolean');
-            const value = scope === 'tags' ? playableTags.find(tag => tag.label === command.value || tag.id === command.value)?.id : command.value;
+            const value = scope === 'tags' ? findDeviceTag(command.value)?.id : command.value;
             requireValue(scope === 'tags' ? Boolean(value) : scope === 'subtypes' ? tagGroups.has(value) : playableTags.some(tag => tag.type === value));
             const filters = state.deviceFilters ??= structuredClone(EMPTY_FILTERS);
             filters[scope] = filters[scope].filter(item => item !== value);
@@ -819,10 +855,7 @@ async function operateDevice(command, state, receipt) {
         }
         case 'reset-delay': {
             requireValue(validSlot(state.plan?.beats ?? []));
-            state.plan.beats[slot].cooldown = 0;
-            state.plan.beats[slot].forced = true;
-            saveAndRender();
-            return;
+            return handle('reset-delay', {index: slot, key: state.plan.id});
         }
         case 'skip': return handle('skip');
         case 'cancel': return handle('cancel-all');
@@ -868,11 +901,17 @@ function prepareGeneration(type, _, dryRun) {
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
     if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
         + ending.effects.map(beat => who(state, beat.target) + ' — ' + TAG_BY_ID.get(beat.id)?.label).join(', '));
-    if (!ending && state.manualPlot) instructions.push('Author’s plot for this chat. Use the outline as a direction for later replies. Stay with the current moment and respect the scheduled timing:\n' + state.manualPlot);
+    if (!ending && state.manualPlot) {
+        instructions.push('Author’s plot for this chat. Use the outline as a direction for later replies. Stay with the current moment and respect the scheduled timing:\n' + state.manualPlot);
+        const completed = state.plan && history.events.filter(event => event.planId === state.plan.id && TAG_BY_ID.get(event.beat?.id)?.duration === 'event');
+        if (completed?.length) instructions.push('One-time plot tags already played: ' + completed.map(event => rewriteLabel(state, event.beat)).join(', ') + '.');
+        if (!steps.length && pending.length) instructions.push('Tags scheduled for later: ' + pending.map(step => rewriteLabel(state, step.beat)).join(', ') + '.');
+    }
     if (canCancel) instructions.push('If the character chooses to end all rewrites, play the return to normal in this reply and put ' + CANCEL_MARKER + ' on a separate final line. This takes priority over any scheduled beat.');
     if (!ending && reaction) instructions.push(
-        who(state, 'char') + ' gives ' + who(state, 'user') + ' a slap, says “Ты совсем ебнутый?” in direct speech, '
-        + 'and explains that they find the persona’s desire filthy and disgusting. Keep this brief and stay in character.',
+        who(state, 'user') + ' has just made an obscene request that crossed a line. '
+        + who(state, 'char') + ' slaps them and calls them a sick bastard (“больной ублюдок” in Russian) in direct speech. '
+        + 'Keep the reaction brief and in character.',
     );
     if (steps.length) {
         instructions.push('All selected rewrites are listed together. Establish the ready changes in the current moment. Let their consequences unfold over later exchanges at the pace of the conversation. Each delay is independent.');
@@ -885,9 +924,11 @@ function prepareGeneration(type, _, dryRun) {
                 continue;
             }
             const direction = !state.plan.edited && beat.text ? ' ' + beat.text : '';
-            const trigger = !beat.forced && TAG_BY_ID.get(beat.id).conditional;
-            instructions.push(description + direction + (trigger
-                ? ' Wait unless ' + ((!state.plan.edited && beat.trigger) || 'a suitable moment occurs') + '. When applied append [[TR_APPLIED:' + (index + 1) + ']].'
+            const conditional = !beat.forced && TAG_BY_ID.get(beat.id).conditional;
+            const cue = !state.plan.edited && beat.trigger;
+            instructions.push(description + direction + (conditional
+                ? (cue ? ' Apply only when this cue occurs: ' + cue : ' Wait until the scene meets the conditions for this change.')
+                    + ' When applied append [[TR_APPLIED:' + (index + 1) + ']].'
                 : ' Apply now.'));
         }
     }
@@ -1451,26 +1492,7 @@ async function handle(action, details = {}) {
             step.beat.cooldown = 0;
             step.beat.forced = true;
             saveAndRender();
-            const ctx = getContext();
-            if (ctx.onlineStatus === 'no_connection') {
-                ui.status('Delay cleared. The tag is ready for the next reply.');
-                break;
-            }
-            // Generate reads and clears the composer even for an automatic reply.
-            const composer = globalThis.document?.querySelector('#send_textarea');
-            const draft = composer?.value;
-            let restored = false;
-            const restore = () => {
-                if (!draft || restored) return;
-                restored = true;
-                composer.removeEventListener('input', onClear);
-                composer.value = draft + composer.value;
-                composer.dispatchEvent(new Event('input', {bubbles:true}));
-            };
-            const onClear = () => { if (composer.value === '') queueMicrotask(restore); };
-            if (draft) { composer.value = ''; composer.addEventListener('input', onClear); }
-            try { await ctx.generate('normal', {automatic_trigger:true}); }
-            finally { restore(); }
+            ui.status('Delay cleared. The tag is ready for the next reply.');
             break;
         }
         case 'skip': {

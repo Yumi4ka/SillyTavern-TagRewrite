@@ -15,11 +15,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         registerFunctionTool(tool) { this.tools[tool.name] = tool; },
     };
     const originalFetch = globalThis.fetch;
+    const opening = 'The light catches the new frames.';
+    const delayedEffect = 'Rin discovers she was being filmed.';
+    const synopsis = [opening, delayedEffect, 'Rin takes the case back to its owner to collect the reward.', 'The door opens. '.repeat(84).trim()].join(' ');
+    const plotBeats = [
+        {slot: 2, trigger: 'the clue is discovered', cooldown: 6, excerpt: delayedEffect},
+        {slot: 1, cooldown: 0, excerpt: opening},
+    ];
     const fixture = {
         ctx, listeners, secrets: {}, events: new Proxy({}, { get: (_, property) => property }),
         async generate(request) {
             requests.push(request);
-            return '{"synopsis":"The light catches the new frames. Rin takes the case back to its owner to collect the reward.","beats":[{"slot":2,"trigger":"the clue is discovered","cooldown":6},{"slot":1,"cooldown":0}]}';
+            return JSON.stringify({synopsis, beats: plotBeats});
         },
         mount(api) { this.panel = api; return { refresh() {}, status() {} }; },
     };
@@ -83,7 +90,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().state.selected.length, 2);
         assert.equal(ctx.tools.tagrewrite_queue_tag.parameters.properties.tag.enum, undefined);
         prepare();
-        assert.match(ctx.injection, /Ты совсем ебнутый\?/);
+        assert.match(ctx.injection, /made an obscene request.*slaps them.*больной ублюдок/);
         assert.doesNotMatch(ctx.injection, /\brape\b/i);
         reply('Rin reacts.');
         prepare();
@@ -102,33 +109,53 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(requests[0].responseLength, 2048);
         assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, undefined);
         assert.equal(JSON.parse(requests[0].prompt[0].content).customInstructions, 'Use the old station.');
-        assert.match(requests[0].systemPrompt, /Why does the first change happen here and now/);
+        assert.match(requests[0].systemPrompt, /what does each of them know or want right now/);
+        assert.match(requests[0].systemPrompt, /show what brings it about before it happens/);
+        assert.match(requests[0].systemPrompt, /use exactly the supplied slot IDs/);
+        const formatExample = JSON.parse(requests[0].systemPrompt.split('\n').at(-1));
+        const { readPlot, snapshotSelection } = await import('../engine.js');
+        const exampleBeats = readPlot(JSON.stringify(formatExample),
+            snapshotSelection([{id:'glasses',target:'char'}, {id:'latex',target:'char'}])).beats;
+        assert.deepEqual(exampleBeats.map(({cooldown, trigger}) => ({cooldown, trigger})), [
+            {cooldown:0, trigger:''}, {cooldown:3, trigger:'Rin lifts the lid'},
+        ]);
         assert.match(requests[0].systemPrompt, /gradual progression across replies/);
         assert.doesNotMatch(requests[0].systemPrompt, /pornographic|nhentai|adult video/i);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
-        assert.equal(firstPlot, 'The light catches the new frames. Rin takes the case back to its owner to collect the reward.');
+        assert.equal(firstPlot, synopsis);
         assert.equal(view().state.plotDraft, firstPlot);
-        assert.deepEqual(JSON.parse(requests[0].prompt[0].content).slots.map(slot => slot.tag), ['glasses','filming']);
+        const { slots } = JSON.parse(requests[0].prompt[0].content);
+        assert.deepEqual(slots.map(slot => slot.slot), [1, 2]);
+        assert.ok(slots.every(slot => slot.effect && slot.target && !('tag' in slot)));
+        assert.match(slots[0].effect, /glasses settle/i);
         const generate = fixture.generate;
         const output = await generate.call(fixture, {});
         for (const [response, error] of [
             ['<think>Making a plan ' + output, /invalid plot format/],
             ['<think>' + output + '</think>', /invalid plot format/],
             [JSON.stringify({beats:JSON.parse(output).beats}), /invalid plot format/],
-            [JSON.stringify({...JSON.parse(output), synopsis:'I cannot write this plot.'}), /invalid plot format/],
-            ['I cannot help with this request.', /invalid plot format/],
+            [JSON.stringify({...JSON.parse(output), synopsis:'I cannot write this plot.'}), /model declined to write the plot/],
+            ['I cannot help with this request.', /model declined to write the plot/],
             [{choices:[{message:{content:output.slice(0,-1)},finish_reason:'length'}]}, /before the model finished/],
             [{choices:[{message:{content:output,refusal:'Refused'},finish_reason:'content_filter'}]}, /provider blocked plot generation/],
             [{promptFeedback:{blockReason:'SAFETY'}}, /provider blocked plot generation/],
-            [output.replace('The light', 'Long '.repeat(450)), /500 tokens/],
+            [{candidates:[{finishReason:'PROHIBITED_CONTENT'}]}, /provider blocked plot generation/],
+            [JSON.stringify({synopsis:'Long '.repeat(450) + synopsis, beats:plotBeats}), /500 tokens/],
         ]) {
             fixture.generate = async () => response;
             await assert.rejects(() => handle('generate'), error);
             assert.equal(view().state.manualPlot, firstPlot);
             assert.equal(view().state.plan, firstPlan);
         }
-        const partial = {synopsis:'The light catches the new frames.', beats:[{slot:1,cooldown:0}]};
+        fixture.generate = async () => {
+            throw new Error('API request failed', {
+                cause: new Error('Google AI Studio API returned no candidate\nPrompt was blocked due to : SAFETY'),
+            });
+        };
+        await assert.rejects(() => handle('generate'), /provider blocked plot generation/);
+        assert.equal(view().state.plan, firstPlan);
+        const partial = {synopsis: opening, beats: [plotBeats[1]]};
         const partialResponse = {choices:[{finish_reason:'stop',message:{content:JSON.stringify(partial)}}]};
         let plotAttempts = 0;
         fixture.generate = async () => { plotAttempts++; return partialResponse; };
@@ -149,6 +176,22 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().state.plotDraft, firstPlot);
         assert.deepEqual(view().state.plan.beats.map(beat => beat.cooldown), [0,6]);
 
+        const missingInProse = JSON.stringify({synopsis: synopsis.replace(delayedEffect, ''), beats: plotBeats});
+        fixture.generate = async () => missingInProse;
+        await assert.rejects(() => handle('generate'), /left out these tags: filming/);
+        assert.equal(view().state.plotDraft, firstPlot);
+
+        const shortSynopsis = opening + ' ' + delayedEffect;
+        plotAttempts = 0;
+        fixture.generate = async request => {
+            plotAttempts++;
+            assert.match(request.systemPrompt, /300–500 tokens/);
+            return JSON.stringify({synopsis: shortSynopsis, beats: plotBeats});
+        };
+        await handle('generate');
+        assert.equal(plotAttempts, 1);
+        assert.equal(view().state.plotDraft, shortSynopsis);
+
         const reasoning = 'Deliberating. '.repeat(650);
         for (const response of [
             '<think>' + reasoning + '</think>\n' + output,
@@ -166,10 +209,11 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.doesNotMatch(JSON.stringify(view().state.plan), /Deliberating/);
         }
         const boundarySynopsis = 'The door opens. '.repeat(125).trim(); // 500 tokens with the fixture tokenizer.
-        fixture.generate = async () => JSON.stringify({...JSON.parse(output), synopsis:boundarySynopsis});
+        const boundaryBeats = plotBeats.map(beat => ({...beat, excerpt:'The door opens.'}));
+        fixture.generate = async () => JSON.stringify({synopsis:boundarySynopsis, beats:boundaryBeats});
         await handle('generate');
         assert.equal(view().state.plotDraft, boundarySynopsis);
-        fixture.generate = async () => JSON.stringify({...JSON.parse(output), synopsis:boundarySynopsis + ' Go.'});
+        fixture.generate = async () => JSON.stringify({synopsis:boundarySynopsis + ' Go.', beats:boundaryBeats});
         await assert.rejects(() => handle('generate'), /500 tokens/);
         fixture.generate = generate;
         await handle('generate', {value:'reuse'});
@@ -180,7 +224,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().state.plan.beats.length, 2);
         assert.match(requests[0].systemPrompt, /in English/);
         fixture.generate = async request => request.responseLength === 8 ? 'OTHER'
-            : output.replace('The light catches the new frames.', 'Персонаж находит старые очки.');
+            : output.replaceAll(opening, 'Персонаж находит старые очки.');
         await assert.rejects(() => handle('generate'), /English/);
         fixture.generate = generate;
         ctx.chat.push({is_user:true, mes:'Temporary queue edit.'});
@@ -192,6 +236,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.ok(view().state.selected.some(item => item.id === 'filming'));
         prepare();
         assert.match(ctx.injection, /apply it immediately/);
+        assert.match(ctx.injection, /Slot 1: glasses \(Rin\) — Glasses settle/);
+        assert.match(ctx.injection, /Slot 2: filming \([^)]+\).*keep pending/);
+        listeners.get('GENERATION_STOPPED')();
+        listeners.get('GENERATION_AFTER_COMMANDS')('continue', {}, false);
+        assert.match(ctx.injection, /Tags scheduled for later: glasses \(Rin\), filming \([^)]+\)/);
+        listeners.get('GENERATION_STOPPED')();
+        prepare();
         assert.doesNotMatch(ctx.injection, /is aware of the rewrite|does not notice the rewrite/);
         await reply('The clue appears early. [[TR_APPLIED:2]]');
         assert.equal(view().active.length,2);
@@ -214,17 +265,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         fixture.generate = generate;
         prepare();
         assert.match(ctx.injection, /the new frames/);
-        assert.doesNotMatch(ctx.injection, /Wait unless/);
+        assert.doesNotMatch(ctx.injection, /Apply only when this cue occurs/);
+        const requestsBeforeCountdown = requests.length;
         reply('Glasses appear.');
         assert.equal(view().active.length, 1);
         for (let remaining = 5; remaining > 0; remaining--) {
             assert.equal(view().clock.remaining, remaining);
             prepare();
-            assert.doesNotMatch(ctx.injection, /Wait unless/);
+            assert.doesNotMatch(ctx.injection, /Apply only when this cue occurs/);
             reply('The conversation continues.');
         }
         prepare();
-        assert.match(ctx.injection, /the clue is discovered/);
+        assert.match(ctx.injection, /Apply only when this cue occurs: the clue is discovered/);
         reply('Rin looks for the clue.');
         assert.equal(view().active.length, 1);
         prepare();
@@ -232,6 +284,11 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.doesNotMatch(ctx.chat.at(-1).mes, /TR_APPLIED/);
         assert.equal(view().active.length, 2);
         assert.equal(view().clock, null);
+        assert.equal(requests.length, requestsBeforeCountdown);
+        prepare();
+        assert.match(ctx.injection, /Currently in force:\n- glasses \(Rin\)/);
+        assert.match(ctx.injection, /- filming \([^)]+\) —/);
+        listeners.get('GENERATION_STOPPED')();
         const cancel = ctx.tools.tagrewrite_cancel_all;
         assert.equal(cancel.shouldRegister(), false);
         await handle('preference', { key: 'bot', value: true });
@@ -280,20 +337,21 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('generate');
         assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, undefined);
         assert.equal(view().waiting[0].wait, 6);
-        ctx.generate = async (type, options) => {
-            assert.equal(type, 'normal'); assert.equal(options.automatic_trigger, true);
-            prepare(); assert.match(ctx.injection, /Slot 1:/); assert.match(ctx.injection, /Slot 2:/);
-            assert.doesNotMatch(ctx.injection, /delayed for/);
-            await reply('Both changes appear.');
-        };
-        const draft = new EventTarget();
-        draft.value = 'My unsent message.';
-        globalThis.document = {querySelector:() => draft};
-        const trigger = ctx.generate;
-        ctx.generate = (...args) => { assert.equal(draft.value,''); draft.dispatchEvent(new Event('input')); return trigger(...args); };
+        ctx.generate = () => assert.fail('Resetting a cooldown must not generate a reply');
+        globalThis.document = {querySelector:() => assert.fail('Resetting a cooldown must not touch the composer')};
+        const planBeforeReset = view().state.plan;
+        const requestsBeforeReset = requests.length;
         try { await handle('reset-delay', {index:1, key:view().state.plan.id}); }
         finally { delete globalThis.document; }
-        assert.equal(draft.value, 'My unsent message.');
+        assert.equal(requests.length, requestsBeforeReset);
+        assert.equal(view().state.plan, planBeforeReset);
+        assert.equal(view().active.length, 0);
+        assert.equal(view().waiting.length, 0);
+        prepare();
+        assert.match(ctx.injection, /Slot 1:/);
+        assert.match(ctx.injection, /Slot 2:/);
+        assert.doesNotMatch(ctx.injection, /keep pending/);
+        await reply('Both changes appear.');
         assert.equal(view().active.length, 2);
         assert.equal(view().waiting.length, 0);
         await handle('cancel-all');
@@ -302,6 +360,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const deviceReply = actions => reply('Rin taps the screen.\n<!--nhent ' + JSON.stringify(actions) + '-->');
         await handle('filter', {key:'tags', value:'slap-reaction'});
         await handle('filter', {key:'tags', value:'rape'});
+        await handle('filter', {key:'tags', value:'drugs'});
         prepare();
         assert.match(ctx.injection, /NHent AI is a website that changes reality/);
         assert.match(ctx.injection, /unfold gradually across replies/);
@@ -312,6 +371,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const { TAGS } = await import('../catalog.js');
         for (const tag of TAGS.filter(tag => !tag.local)) assert.ok(ctx.injection.includes(tag.label));
         assert.doesNotMatch(ctx.injection, /\brape\b|slap-reaction|pornographic|nhentai|An adult target magically appears/i);
+        assert.doesNotMatch(ctx.injection, /\bdrugs\b/);
+        assert.match(ctx.injection, /"intoxication"/);
         assert.equal(await ctx.tools.tagrewrite_select_and_generate.action({tags:['rape']}), 'Unknown tag.');
         assert.equal(await ctx.tools.tagrewrite_queue_tag.action({tag:'slap-reaction',target:'char'}), 'That rewrite is unavailable.');
         await handle('filter', { key: 'types', value: 'Body' });
@@ -448,7 +509,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(request.model,'model-A');
             const {slots, dialogue} = JSON.parse(request.messages[1].content);
             assert.deepEqual(dialogue.map(item => item.text),ctx.chat.filter(message => !message.is_system).slice(-5).map(message => message.mes));
-            return {choices:[{message:{content:JSON.stringify({synopsis:'The door opens.',beats:slots.map(({slot}) => ({slot,cooldown:0}))})}}]};
+            return {choices:[{message:{content:JSON.stringify({synopsis,beats:slots.map(({slot}) => ({slot,cooldown:0,excerpt:opening}))})}}]};
         };
         await handle('generate');
         assert.equal(prefs.model,'model-A');
@@ -458,8 +519,9 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await assert.rejects(() => handle('choose-model', {mode:'custom',value:'unknown'}));
         assert.equal(calls.find(([url]) => url.endsWith('rotate'))[1].id, 'original');
         const profile = { id:'p', model:'model-A', 'secret-id':'profile-secret', 'api-url':'https://profile.example/v1' };
-        const screen = () => `[ILST: <img data-iig-instruction='{"style":"ink","prompt":"${draftedPrompt}","aspect_ratio":"3:2","image_size":"4K"}' src="[IMG:GEN]"> | Arcade]`;
+        const screen = (prompt = draftedPrompt) => `[ILST: <img data-iig-instruction='{"style":"ink","prompt":"${prompt}","aspect_ratio":"3:2","image_size":"4K"}' src="[IMG:GEN]"> | Arcade]`;
         let draftReady = false;
+        let explicitDrafts = 0;
         ctx.ConnectionManagerRequestService = {
             getProfile: () => profile, validateProfile: () => ({selected:'openai',source:'custom'}),
             sendRequest: async (id, messages, tokens, options, override) => {
@@ -477,7 +539,16 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.equal(brief.style, 'Ink style');
                 assert.deepEqual(brief.scene.map(item => item.text), expected);
                 assert.equal(brief.scene.at(-1).text, ctx.chatId === 'auto' ? 'Dusk.' : sceneLine);
+                assert.equal(brief.outline, undefined);
+                assert.deepEqual(brief.activeEffects, ctx.chatId === 'auto' ? [] : [
+                    {target:'Rin', effect:'Glasses settle on the bridge of their nose.'},
+                    {target:'Rin', effect:'They want others to see them naked.'},
+                ]);
                 assert.ok(brief.references.every((ref, i) => ref.number === i + 1 && brief.participants.includes(ref.name)));
+                if (explicitDrafts > 0) {
+                    explicitDrafts--;
+                    return {content:screen('An ink portrait, no nudity.')};
+                }
                 return {content:draftReady ? '<think>Preparation</think>' + screen() : 'No cover prompt.'};
             },
         };
@@ -500,12 +571,23 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.notEqual(prefs.imageConnection.deviceKeyId,prefs.coverPresets.find(p => p.id === studioId).config.deviceKeyId);
         await handle('cover-preset',{value:studioId});
         assert.equal(prefs.imageConnection.model,'');
-        ctx.chat.push({mes:sceneLine, name:'Rin'});
+        await handle('clear');
+        await handle('add', {key:'glasses', value:'char'});
+        await handle('add', {key:'exhibitionism', value:'char'});
+        await handle('plot-draft', {value:'An old location outside the current scene.'});
+        prepare();
+        await reply(sceneLine);
         const callsBeforeDraft = calls.length;
         await assert.rejects(() => handle('generate-cover'), /Expected one illustration block/);
         assert.equal(calls.length, callsBeforeDraft);
         draftReady = true;
+        explicitDrafts = 2;
+        await assert.rejects(() => handle('generate-cover'), /explicit terms in the cover prompt/);
+        assert.equal(calls.length, callsBeforeDraft);
+        assert.equal(explicitDrafts, 0);
+        explicitDrafts = 1;
         await handle('generate-cover');
+        assert.equal(explicitDrafts, 0);
         assert.equal(view().state.cover.prompt, draftedPrompt);
         assert.equal(prefs.imageConnection.model,'img');
         assert.ok(!JSON.stringify(prefs).includes('backup-secret'));
