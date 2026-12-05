@@ -19,7 +19,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         ctx, listeners, secrets: {}, events: new Proxy({}, { get: (_, property) => property }),
         async generate(request) {
             requests.push(request);
-            return '{"synopsis":"The light catches the new frames. Rin takes the case back to its owner to collect the reward.","beats":[{"slot":1,"cooldown":0},{"slot":2,"trigger":"the clue is discovered","cooldown":6}]}';
+            return '{"synopsis":"The light catches the new frames. Rin takes the case back to its owner to collect the reward.","beats":[{"slot":2,"trigger":"the clue is discovered","cooldown":6},{"slot":1,"cooldown":0}]}';
         },
         mount(api) { this.panel = api; return { refresh() {}, status() {} }; },
     };
@@ -91,6 +91,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         listeners.get('GENERATION_STOPPED')();
 
         await handle('plot-draft', {value:'Start with the letter.'});
+        assert.equal(view().state.plotInstructions, undefined);
+        await handle('plot-instructions', {value:'Use the old station.'});
         assert.equal(view().state.manualPlot, 'Start with the letter.');
         await assert.rejects(() => handle('generate'), /Set gender/);
         await handle('gender', { key: 'char', value: 'female' });
@@ -98,8 +100,9 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('generate');
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 2048);
-        assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, 'Start with the letter.');
-        assert.match(requests[0].systemPrompt, /video listing/);
+        assert.equal(JSON.parse(requests[0].prompt[0].content).authorOutline, undefined);
+        assert.equal(JSON.parse(requests[0].prompt[0].content).customInstructions, 'Use the old station.');
+        assert.match(requests[0].systemPrompt, /Why does the first change happen here and now/);
         assert.match(requests[0].systemPrompt, /gradual progression across replies/);
         assert.doesNotMatch(requests[0].systemPrompt, /pornographic|nhentai|adult video/i);
         const firstPlot = view().state.manualPlot;
@@ -147,7 +150,10 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         fixture.generate = async () => JSON.stringify({...JSON.parse(output), synopsis:boundarySynopsis + ' Go.'});
         await assert.rejects(() => handle('generate'), /500 tokens/);
         fixture.generate = generate;
-        await handle('generate');
+        await handle('generate', {value:'reuse'});
+        const regenerated = JSON.parse(requests.at(-1).prompt[0].content);
+        assert.equal(regenerated.authorOutline, undefined);
+        assert.equal(regenerated.customInstructions, 'Use the old station.');
         assert.doesNotMatch(JSON.stringify(requests), /slap-reaction|\brape\b/i);
         assert.equal(view().state.plan.beats.length, 2);
         assert.match(requests[0].systemPrompt, /in English/);
@@ -250,7 +256,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('add', { key:'glasses' });
         await handle('add', { key:'stockings', value:'user' });
         await handle('generate');
-        assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, '');
+        assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, undefined);
         assert.equal(view().waiting[0].wait, 6);
         ctx.generate = async (type, options) => {
             assert.equal(type, 'normal'); assert.equal(options.automatic_trigger, true);
@@ -321,7 +327,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await new Promise(resolve => setTimeout(resolve, 270));
         assert.deepEqual(view().state.plan.beats.map(item => item.id), ['glasses','stockings']);
         fixture.generate = async request => request.responseLength === 240
-            ? '{"tags":[{"tag":"maid","target":"char"},{"tag":"glasses","target":"char"}]}' : generate.call(fixture,request);
+            ? '```json\n{"tags":[{"tag":"maid","target":"char"},{"tag":"glasses","target":"char"}]}\n```' : generate.call(fixture,request);
         prepare();
         await reply('Рин открывает NHent AI и выбирает несколько тегов.');
         await new Promise(resolve => setTimeout(resolve, 550));
@@ -338,13 +344,13 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         prepare();
         const selections = [{ tag:'Glasses',target:'Rin' }, { tag:'maid',target:'char' }];
         listeners.get('GENERATION_AFTER_COMMANDS')('quiet', {}, false);
-        await reply('Rin chooses. [NHENT]' + JSON.stringify([{op:'open'},{op:'select', tags:selections}]) + '[/NHENT]\\nMood: happy.');
+        await reply('Rin chooses. [NHENT]```json\n' + JSON.stringify([{op:'open'},{op:'select', tags:selections}]) + '\n```[/NHENT]\\nMood: happy.');
         assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','maid']);
         assert.doesNotMatch(ctx.chat.at(-1).mes, /NHENT/);
         await new Promise(resolve => setTimeout(resolve, 270));
         assert.deepEqual(view().state.plan.beats.map(item => item.id), ['glasses','maid']);
         prepare();
-        await reply('Rin confirms the selection.\nВыбранные теги: **glasses**, «stockings»');
+        await reply('Rin confirms the selection. [NHENT]` select char: glasses, stockings`[/NHENT]');
         assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','stockings']);
         const native = ctx.tools.tagrewrite_select_and_generate;
         await native.action({ tags: [{tag:'stockings'}, {tag:'glasses'}] });
@@ -521,6 +527,23 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('preference',{key:'enabled',value:true});
         await pause(); assert.equal(images,1);
         assert.equal(view().coverUrl,'/user/images/test-cover.png');
+
+        assert.equal(view().prefs.allowPersonaMentalEffects, false);
+        await handle('add', {key:'mind-control', value:'char'});
+        await handle('plot-draft', {value:'The door opens.'});
+        prepare();
+        assert.match(ctx.injection, /Leave the player in charge/);
+        listeners.get('GENERATION_STOPPED')();
+        await handle('preference', {key:'allowPersonaMentalEffects', value:true});
+        prepare();
+        assert.doesNotMatch(ctx.injection, /briefly portray the persona/);
+        listeners.get('GENERATION_STOPPED')();
+        await handle('add', {key:'mind-control', value:'user'});
+        await handle('apply-plot');
+        prepare();
+        assert.match(ctx.injection, /briefly portray the persona/);
+        assert.match(ctx.injection, /decisions and consent to the player/);
+        listeners.get('GENERATION_STOPPED')();
     } finally {
         globalThis.fetch = originalFetch;
         hook.deregister();

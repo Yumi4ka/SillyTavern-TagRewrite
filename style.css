@@ -1387,7 +1387,22 @@
 
 .tr-panel .tr-title-actions { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem; align-items:end; }
 .tr-panel .tr-cover-download { display:grid; place-items:center; width:1.8rem; height:1.8rem; border:1px solid #ffffff50; border-radius:50%; color:#fff; background:#1b1b1bcc; }
-.tr-panel .tr-pick-wrap { display:inline-flex; flex-direction:column; align-items:flex-start; max-width:100%; gap:3px; }
-.tr-panel .tr-pick-person { display:flex; gap:3px; max-width:100%; }
-.tr-panel .tr-pick-person button { min-width:0; max-width:8em; padding:2px 6px; min-height:28px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-color:var(--tr-accent); }
+.tr-panel .tr-pick-wrap { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.tr-panel .tr-pick-person {
+    position: absolute;
+    z-index: 3;
+    bottom: calc(100% + 4px);
+    left: 0;
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    width: max-content;
+    max-width: calc(100cqw - 8px);
+    background: var(--tr-background);
+    border: 1px solid var(--tr-border);
+    border-radius: 5px;
+    box-shadow: 0 3px 8px #0009;
+}
+.tr-panel .tr-pick-person .tr-pill { flex: 0 1 auto; min-width: 0; max-width: 8em; }
+.tr-panel .tr-plot-instructions { display: block; color: var(--tr-dim); }
 button.tr-launch { min-width:var(--tr-widget-size); max-width:var(--tr-widget-size); min-height:var(--tr-widget-size); max-height:var(--tr-widget-size); transform:none; scale:1; }

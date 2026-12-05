@@ -61,21 +61,22 @@ test('gender-sensitive effects and solo variants resolve independently', () => {
 test('chat title and plot output honor the word cap and slot order', () => {
     assert.equal(readTitle('Title: one two three four five six seven eight nine ten eleven'), 'one two three four five six seven eight nine ten');
     const input = snapshotSelection([selected('glasses'), selected('ahegao')]);
-    const { synopsis, beats } = readPlot('{"synopsis":"The door opens.","beats":[{"slot":1,"trigger":"ignore","cooldown":5},{"slot":2,"trigger":"later","cooldown":20}]}', input);
+    const { synopsis, beats } = readPlot('{"synopsis":"The door opens.","beats":[{"slot":"2","trigger":"later","cooldown":"20"},{"slot":1,"trigger":"The bell rings","cooldown":5}]}', input);
     assert.equal(synopsis, 'The door opens.');
     assert.deepEqual(beats.map(beat => beat.cooldown), [5, 20]);
     for (const cooldown of [-1, 21, 5.5]) {
         assert.throws(() => readPlot(JSON.stringify({ synopsis: 'The door opens.', beats: [{ slot: 1, cooldown }] }), input.slice(0, 1)), /invalid plot format/);
     }
-    assert.equal(beats[0].trigger, '');
+    assert.equal(beats[0].trigger, 'The bell rings');
     assert.equal(beats[1].trigger, 'later');
-    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":1}]}', input), /invalid plot format/);
+    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":"2"}]}', input), /invalid plot format/);
+    assert.throws(() => readPlot('{"synopsis":"The door opens.","beats":[{"slot":2},{"slot":3}]}', input), /invalid plot format/);
 });
 
 test('one listing paragraph can schedule seven tags without a paragraph per tag', () => {
     const selection = snapshotSelection(['glasses','filming','maid','elf','crying','stockings','time-stop'].map(id => selected(id)));
     const synopsis = 'Two rival hosts book the same suite for a private audition. The casting sheet lists them as partners.';
-    const output = {synopsis, beats:selection.map((_, index) => ({slot:index + 1, cooldown:index}))};
+    const output = {synopsis, beats:[1, 2, 4, 5, 3, 7, 6].map(slot => ({slot, cooldown:slot - 1}))};
     const plot = readPlot(JSON.stringify(output), selection);
     assert.equal(plot.synopsis, synopsis);
     assert.deepEqual(plot.beats.map(beat => beat.cooldown), [0,1,2,3,4,5,6]);

@@ -48,7 +48,7 @@ function preferences() {
     const prefs = ctx.extensionSettings[KEY] ??= {
         enabled: true, language: 'en', scale: 100, widgetSize: 46, gender: {}, filters: structuredClone(EMPTY_FILTERS),
         count: 4, connection: 'current', endpoint: '', model: '', secretId: '', profileId: '',
-        bot: true, deferred: {},
+        bot: true, allowPersonaMentalEffects: false, deferred: {},
     };
     if (!prefs.coverPresets) {
         prefs.coverPresets = [];
@@ -482,13 +482,12 @@ async function chooseFromScene(state, job) {
     try {
         const text = await askModel(preferences(),
             'The character has just chosen tags on the NHent AI screen. Interpret that action. Use the named tags if given, otherwise choose 1–3 fitting tags. Return only JSON {"tags":[{"tag":"name","target":"char"}]}. Use only supplied tags and their allowed targets.',
-            { dialogue:outputContext(ctx, 5), previousPlot:state.plotDraft, participants:Object.fromEntries(ROLES.map(r => [r,state.subjects[r].name])),
+            { dialogue:outputContext(ctx, 5), participants:Object.fromEntries(ROLES.map(r => [r,state.subjects[r].name])),
                 catalogue:available.map(tag => [tag.label, targetsFor(tag, state, genders(state))]) }, 240);
         if (!matchState(identity) || enableEpoch !== enabledAt || !preferences().bot || state.epoch !== job.epoch || state.draftVersion !== job.version
             || !timeline(ctx.chat,state).events.some(event => event.deviceReceipt === job.receipt)) return;
-        let result;
-        try { result = JSON.parse(String(text).trim()); } catch { throw new Error('Invalid device selection or value.'); }
-        selectDeviceTags(state, result.tags, job.anchor);
+        const [selection] = readDeviceActions(text, true);
+        selectDeviceTags(state, selection.tags, job.anchor);
         scheduleDevicePlot(state, job.receipt);
         state.deviceJobs.at(-1).anchor = job.anchor;
         saveAndRender();
@@ -538,30 +537,30 @@ async function generatePlot(reuse = false, origin) {
     const version = state.draftVersion;
     const revision = state.plotRevision;
     const epoch = state.epoch;
-    const input = reuse && state.plan?.draftVersion === version
-        ? state.plan.beats.map(({ id, target, effect }) => ({ id, target, effect }))
-        : snapshotSelection(state.selected, Math.random, Boolean(state.solo));
+    const input = snapshotSelection(state.selected, Math.random, Boolean(state.solo));
     if (!input.length) throw new Error('Select at least one plot tag.');
     const extendsPlan = state.plan && !state.plan.cancelled && input.some(item =>
         !state.plan.beats.some(beat => beat.id === item.id && beat.target === item.target));
-    const completed = extendsPlan ? history.events.filter(event => event.planId === previousId && event.beat) : [];
+    const completed = history.events.filter(event => event.planId === previousId && event.beat);
     const fulfilledSlots = input.flatMap((item,i) => completed.some(event => event.beat.id === item.id && event.beat.target === item.target) ? [i] : []);
     const profiles = validatePlot(state, input, history);
     const participants = (state.solo ? [state.solo] : ROLES).map(role => ({
         role, name: state.subjects[role].name, gender: profiles[role],
     }));
     const system = [
-        'Write a concise video listing featuring fictional adults. Let the selected tags set the tone. Write one short paragraph in English, usually 2–4 sentences in the present tense. Start directly with the people and the situation.',
-        'Build a distinctive premise that only works with these tags and these people. Pick a detail already present in the chat and give it an unexpected practical consequence. Let one effect change how another plays out. With one tag, give that effect an unusual use. Make the outcome surprising but easy to trace back to the setup. Use everyday nouns and direct verbs.',
-        'Keep the inventiveness in the situation. Omit dialogue, thoughts, mood, sensory description, metaphors, sales pitches and teaser questions. Avoid generic filler like “things heat up.” A video listing is the writing style; filming, a set or an audience only belongs in the plot if the inputs call for it.',
+        'Write a concise English synopsis for a story featuring fictional adults. Show the opening, how the situation develops over several exchanges, and a later complication or payoff. Use plain present-tense prose and concrete actions.',
+        'Before writing, answer these questions privately: Why does the first change happen here and now? Where or from whom does it come? How does it cause, reveal or change the next effect? What detail ties the surprise to this chat? How does the character plausibly react, and what does that reaction lead to later?',
+        'Use the answers to invent one premise connecting the assigned effects. A single event or object can explain several tags. With one tag, find an unusual use or consequence. Show surprise, hesitation, curiosity or disbelief when it fits the character. Keep the synopsis focused on what happens, with no tag-by-tag inventory, dialogue, decorative prose or answers to the planning questions.',
         WEBSITE,
         'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
-        'Use the chat and author outline for facts and continuity, regardless of their writing style. Preserve edits and completed events when adding tags. The tags literally change reality. Keep the assigned targets, solo mode and the player’s control of their persona.',
+        'Use the chat and completed effects for continuity. Follow the custom plot instructions if supplied. If a plot is supplied for continuation, weave the new effects into it. Keep assigned targets, solo mode and player control of the persona.',
         'Return only JSON with two fields: "synopsis" contains the entire reader-facing paragraph, and "beats" contains timing metadata. Example shape: {"synopsis":"…","beats":[{"slot":1,"cooldown":0}]}. Keep the synopsis within 500 tokens.',
-        'Return one entry per supplied slot in slot order. Use cooldown 0 for effects that belong in the opening moment. For later developments use delays of 1–20 replies from the same start, or the appropriate trigger for a conditional effect. Effects can coincide. For a conditional slot include a short, concrete "trigger" in English. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
+        'Return exactly one entry for each supplied slot ID. Use cooldown 0 for the opening change. Give later effects a cooldown of 1–20 replies from the same start. Include a short concrete "trigger" in English for a delayed or conditional effect. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
     ].join(' ');
     const prompt = {
-        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16), authorOutline: state.plotDraft ?? state.manualPlot ?? state.plan?.beats.map(beat => beat.text).join('\n'),
+        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16),
+        customInstructions: state.plotInstructions?.trim() || undefined,
+        authorOutline: extendsPlan && !reuse ? state.manualPlot || undefined : undefined,
         completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
         active: activeEffects(history).map(effect => ({ target: who(state, effect.target), effect: effect.effect })),
         slots: input.map((item, index) => ({
@@ -650,6 +649,30 @@ function scheduleDevicePlot(state, receipt, action = 'generate') {
 function findDeviceTag(value) {
     const name = String(value ?? '').trim().toLowerCase();
     return playableTags.find(tag => tag.label.toLowerCase() === name || tag.id === name);
+}
+
+function readDeviceActions(output, selectionOnly = false) {
+    const text = finalText(output);
+    // MindWare pulls the JSON out of the model's formatting before validating it.
+    const fenced = text.match(/```(?:json\s*|\s*)([\[{][\s\S]*?)```/i);
+    const start = text.search(/[\[{]/);
+    const end = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+    const json = fenced?.[1] ?? (start >= 0 && end > start ? text.slice(start, end + 1) : '');
+    if (json && !/^<(?:think|thinking|reasoning|analysis)\b/i.test(text)) {
+        let payload;
+        try { payload = JSON.parse(json); }
+        catch { throw new Error('Invalid device selection or value.'); }
+        if (selectionOnly && Array.isArray(payload?.tags)) return [{op:'select', tags:payload.tags}];
+        if (!selectionOnly) return Array.isArray(payload) ? payload : [payload];
+    }
+
+    // Some characters put a compact selection inside the command block.
+    const short = /^\s*[`]*\s*select\s+(char|user|both|scene)\s*:?\s+([^\r\n`]+)\s*[`]*\s*$/i.exec(text);
+    if (short) {
+        const target = short[1].toLowerCase();
+        return [{op:'select', tags:short[2].split(',').map(tag => ({tag:tag.trim(), target}))}];
+    }
+    throw new Error('Invalid device selection or value.');
 }
 
 function readListedSelection(text) {
@@ -830,8 +853,8 @@ function prepareGeneration(type, _, dryRun) {
             const description = 'Slot ' + (index + 1) + ': ' + realityLine(state, beat);
             if (wait) {
                 const cue = !state.plan.edited && (beat.trigger || beat.text);
-                instructions.push(description + ' — suggested delay: ' + wait + ' replies. If the current exchange has already reached its cue'
-                    + (cue ? ' (' + cue + ')' : '') + ', apply it immediately and append [[TR_APPLIED:' + (index + 1) + ']]. Otherwise keep it pending.');
+                instructions.push(description + ' — keep pending for ' + wait + ' replies.'
+                    + (cue ? ' If the current exchange has already reached this exact cue (' + cue + '), apply it immediately and append [[TR_APPLIED:' + (index + 1) + ']].' : ''));
                 continue;
             }
             const direction = !state.plan.edited && beat.text ? ' ' + beat.text : '';
@@ -841,7 +864,15 @@ function prepareGeneration(type, _, dryRun) {
                 : ' Apply now.'));
         }
     }
-    instructions.push('Leave the player in charge of their persona’s dialogue and voluntary actions.');
+    const mentalEffects = preferences().allowPersonaMentalEffects
+        && [...current, ...steps.map(step => step.beat)].some(beat => {
+            const tag = TAG_BY_ID.get(beat.id);
+            return (beat.target === 'user' || beat.target === 'both')
+                && (tag.mental ?? ['Mind', 'Desires', 'Dynamics'].includes(tag.type));
+        });
+    instructions.push(mentalEffects
+        ? 'Once a mental effect affecting the player persona is active, you may briefly portray the persona’s direct reaction to that effect, including a short line or action if it follows from the effect. Follow the player’s latest input and return control immediately after that reaction. Leave unrelated actions, decisions and consent to the player.'
+        : 'Leave the player in charge of their persona’s dialogue and voluntary actions.');
     setPrompt(instructions.join('\n\n'));
     if (!dryRun) attempt = { stateId: chatIdentity(ctx, state), epoch: state.epoch, expectedIndex, steps, reaction, ending, canCancel, remote, held: deviceHeld(history) };
 }
@@ -906,10 +937,7 @@ async function onReply(index, type) {
                 const receipt = newId();
                 let held = current.held || nativeOpenFor === current.stateId;
                 try {
-                    const actions = listed ? [listed] : footers.flatMap(match => {
-                        const payload = JSON.parse(match[1] ?? match[2]);
-                        return Array.isArray(payload) ? payload : [payload];
-                    });
+                    const actions = listed ? [listed] : footers.flatMap(match => readDeviceActions(match[1] ?? match[2]));
                     if (!Array.isArray(actions) || actions.length > 24) throw new Error('Invalid device command list.');
                     state.deviceFeedback = '';
                     let startPlot = false;
@@ -1347,6 +1375,11 @@ async function handle(action, details = {}) {
                 state.plotRevision++;
                 saveAndRender();
             }
+            break;
+        case 'plot-instructions':
+            state.plotInstructions = String(value ?? '').slice(0, 4000);
+            state.plotRevision++;
+            saveTracked();
             break;
         case 'plot-draft':
         case 'apply-plot': {

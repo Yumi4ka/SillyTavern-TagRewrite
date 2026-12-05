@@ -114,17 +114,20 @@ export function readPlot(output, input) {
     const synopsis = typeof parsed?.synopsis === 'string' ? parsed.synopsis.trim() : '';
     if (!synopsis || unacceptable.test(synopsis)) throw invalid();
     if (!Array.isArray(parsed.beats) || parsed.beats.length !== input.length || Object.keys(parsed).some(k => k !== 'beats' && k !== 'synopsis')) throw invalid();
-    const beats = input.map((item, index) => {
-        const raw = parsed.beats[index];
-        if (raw?.slot !== index + 1 || (raw.trigger != null && typeof raw.trigger !== 'string')
+    const bySlot = new Map();
+    for (const raw of parsed.beats) {
+        const slot = typeof raw?.slot === 'string' && /^\d+$/.test(raw.slot) ? Number(raw.slot) : raw?.slot;
+        const supplied = raw?.cooldown ?? 0;
+        const cooldown = typeof supplied === 'string' && /^\d+$/.test(supplied) ? Number(supplied) : supplied;
+        if (!Number.isInteger(slot) || slot < 1 || slot > input.length || bySlot.has(slot)
+            || !Number.isInteger(cooldown) || cooldown < 0 || cooldown > 20
+            || (raw.trigger != null && typeof raw.trigger !== 'string')
             || unacceptable.test(raw.trigger || '') || Object.keys(raw).some(k => !['slot','trigger','cooldown'].includes(k))) throw invalid();
-        const tag = TAG_BY_ID.get(item.id);
-        if (raw.cooldown != null && (!Number.isInteger(raw.cooldown) || raw.cooldown < 0 || raw.cooldown > 20)) {
-            throw invalid();
-        }
-        return { ...item, cooldown: raw.cooldown ?? 0,
-            trigger: tag.conditional ? String(raw.trigger ?? '').trim() : '' };
-    });
+        const item = input[slot - 1];
+        const trigger = TAG_BY_ID.get(item.id).conditional || cooldown > 0 ? (raw.trigger ?? '').trim() : '';
+        bySlot.set(slot, {...item, cooldown, trigger});
+    }
+    const beats = input.map((_, index) => bySlot.get(index + 1));
     return { synopsis: synopsis.replace(/\s+/g, ' '), beats };
 }
 

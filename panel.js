@@ -45,6 +45,8 @@ const RU = {
     'Custom image model (Chat Completions)': 'Своя модель изображений (Chat Completions)',
     'Cover settings': 'Настройки обложки', 'Your plot': 'Свой сюжет',
     'Write a plot for this chat…': 'Напиши сюжет для этого чата…', 'Apply plot': 'Применить сюжет',
+    'Custom plot instructions': 'Пользовательские указания',
+    'Let the bot portray persona reactions to mental effects': 'Бот может отыгрывать реакцию персоны на ментальный эффект',
     'Plot saved.': 'Сюжет сохранён.', 'Cooldown': 'Задержка эффекта', 'Replies left': 'Осталось ответов',
     'Stopped': 'Остановлен',
     'Clear plot and tags': 'Очистить сюжет и теги', 'Plot and tags cleared.': 'Сюжет и теги очищены.',
@@ -561,6 +563,8 @@ export function mountPanel({ view, handle, report }) {
             '<details class="tr-plot" data-disclosure="plot"' + (plotOpen ? ' open' : '') + '><summary>' + icon('Plot') + t('Plot')
                 + (plan?.cancelled ? ' · ' + t('Stopped') : '') + '</summary>'
                 + '<textarea class="tr-story-text" data-action="plot-draft" rows="6" aria-label="' + t('Plot') + '" placeholder="' + t('Write a plot for this chat…') + '">' + escape(state.plotDraft ?? '') + '</textarea>'
+                + '<label class="tr-plot-instructions"><span>' + t('Custom plot instructions') + '</span>'
+                + '<textarea class="tr-story-text" data-action="plot-instructions" rows="3" maxlength="4000">' + escape(state.plotInstructions ?? '') + '</textarea></label>'
                 + (plan && state.selected.length ? button(plotBusy ? t('Writing plot…') : t('Regenerate Plot'), 'generate',
                     'data-value="reuse"' + (plotBusy ? ' disabled' : '')) : '') + '</details>',
         ].join('');
@@ -682,8 +686,8 @@ export function mountPanel({ view, handle, report }) {
             const roles = targetsFor(tag, state, genders, false);
             const picking = targetPicker?.chat === state.id && targetPicker.id === tag.id && roles.length > 1;
             const chooser = picking ? '<span class="tr-pick-person" role="group" aria-label="' + t('Apply to') + '">'
-                + roles.map(role => button(escape(state.subjects[role].name), 'add-to', 'data-key="' + escape(tag.id) + '" data-value="' + role + '"'
-                    + (state.selected.some(item => item.id === tag.id && item.target === role) ? ' disabled' : ''))).join('') + '</span>' : '';
+                + roles.map(role => button('<span>' + escape(state.subjects[role].name) + '</span>', 'add-to', 'data-key="' + escape(tag.id) + '" data-value="' + role + '"'
+                    + (state.selected.some(item => item.id === tag.id && item.target === role) ? ' disabled' : ''), 'tr-pill')).join('') + '</span>' : '';
             return (picking ? '<span class="tr-pick-wrap">' + chooser : '') + pill(tag, 'pick',
             (targetsFor(tag, state, genders, false).length ? '' : 'disabled ') + 'aria-pressed="'
             + state.selected.some(item => item.id === tag.id) + '"') + (picking ? '</span>' : '');
@@ -732,7 +736,8 @@ export function mountPanel({ view, handle, report }) {
             + group('Interface', settingsCheck('Enabled', 'preference', prefs.enabled, 'enabled')
             + settingsSelect('Language', 'language', { en: 'English', ru: 'Русский' }, prefs.language)
             + sizes)
-            + group('Story', settingsCheck('Character can use the app', 'preference', prefs.bot, 'bot'))
+            + group('Story', settingsCheck('Character can use the app', 'preference', prefs.bot, 'bot')
+                + settingsCheck('Let the bot portray persona reactions to mental effects', 'preference', prefs.allowPersonaMentalEffects, 'allowPersonaMentalEffects'))
             + (state ? group('Cover', '<div class="tr-cover-actions">'
                 + button(t(coverBusy ? 'Generating cover…' : 'Generate cover'), 'generate-cover', coverBusy ? 'disabled' : '', 'tr-accent')
                 + '</div>') : '')
@@ -782,7 +787,15 @@ export function mountPanel({ view, handle, report }) {
             + button('×', 'close', 'aria-label="' + t('Close') + '"', 'tr-close') + '</div><nav role="tablist">' + tabs + '</nav></header>'
             + '<div class="tr-content" role="tabpanel">' + content + '</div>'
             + '<footer class="tr-dock"><div class="tr-status" aria-live="polite"></div>' + action + '</footer>';
-        panel.querySelector('.tr-content').scrollTop = previousScroll;
+        const contentPanel = panel.querySelector('.tr-content');
+        contentPanel.scrollTop = previousScroll;
+        const chooser = contentPanel.querySelector('.tr-pick-person');
+        if (chooser) {
+            const bounds = contentPanel.getBoundingClientRect();
+            const popup = chooser.getBoundingClientRect();
+            const right = bounds.left + contentPanel.clientWidth;
+            chooser.style.left = Math.min(0, right - popup.right - 4) + Math.max(0, bounds.left + 4 - popup.left) + 'px';
+        }
         setStatusText();
     }
 
@@ -838,7 +851,9 @@ export function mountPanel({ view, handle, report }) {
             if (action === 'pick' && !tag.local && roles.length > 1) {
                 targetPicker = targetPicker?.id === key && targetPicker.chat === state.id ? null : {chat:state.id, id:key};
                 refresh({force:true});
-                panel.querySelector('.tr-pick-person')?.scrollIntoView({block:'nearest'});
+                const chooser = panel.querySelector('.tr-pick-person');
+                chooser?.scrollIntoView({block:'nearest', inline:'nearest'});
+                (chooser?.querySelector('button:not(:disabled)') ?? panel.querySelector('.tr-pick-wrap [data-action="pick"]'))?.focus({preventScroll:true});
                 return;
             }
             targetPicker = null;
@@ -877,7 +892,7 @@ export function mountPanel({ view, handle, report }) {
     panel.addEventListener('input', event => {
         const { target } = event;
         const { action, key, index } = target.dataset;
-        if (['title', 'edit-beat', 'plot-draft'].includes(action)) {
+        if (['title', 'edit-beat', 'plot-draft', 'plot-instructions'].includes(action)) {
             void handle(action, { index: Number(index), value: target.value }).then(() => {
                 if (action === 'plot-draft') {
                     const reset = panel.querySelector('[data-action="cancel-all"]');
@@ -896,7 +911,7 @@ export function mountPanel({ view, handle, report }) {
     panel.addEventListener('change', async event => {
         const control = event.target;
         const { action, key, value, index } = control.dataset;
-        if (!action || ['search', 'title', 'edit-beat', 'plot-draft'].includes(action)) return;
+        if (!action || ['search', 'title', 'edit-beat', 'plot-draft', 'plot-instructions'].includes(action)) return;
         let next = control.type === 'checkbox' ? control.checked : control.value;
         if (Object.hasOwn(SIZES, key)) next = sizeValue(key, next);
         if (key === 'count') next = Number(next);

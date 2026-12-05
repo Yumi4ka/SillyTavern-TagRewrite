@@ -73,7 +73,7 @@ add('Body', 'Transformations', [
     ['kemonomimi', 32700, ['The target gains cat ears and a tail.', 'The target gains fox ears and a tail.']],
     ['cowgirl', 3600, 'The target acquires cow ears, horns and a tail, and a feminine cow-person appearance.'],
     ['elf', 12600, 'The target becomes an elf, with pointed ears and setting-appropriate traits.'],
-    ['succubus', null, 'The target becomes an adult succubus or a gender-appropriate counterpart, with demonic traits and charm magic.'],
+    ['succubus', 13400, 'The target becomes an adult succubus or a gender-appropriate counterpart, with demonic traits and charm magic.'],
     ['necrophilia', 734, 'The target transforms into an undead version of themselves with cold skin and visible decay.'],
 ]);
 add('Body', 'Physical reactions', [
@@ -100,7 +100,7 @@ add('Mind', 'Emotion and attitude', [
 add('Mind', 'Perception and compulsion', [
     ['mind control', 25300, ['The target is influenced by a magical suggestion.', 'An outside magical presence attempts to steer the target’s behavior.'], { ...NEARBY, awareness: 'unaware' }],
     ['mind break', 22500, 'The target accepts a particular absurd contradiction as entirely normal and rationalizes clear inconsistencies.', { awareness: 'unaware' }],
-    ['drugs', 12900, ['A fictional intoxicating substance materializes nearby.', 'The target realizes they are experiencing a surprising fictional intoxicating effect.'], NEARBY],
+    ['drugs', 12900, 'A clearly marked fictional potion appears. Its effect is disclosed up front. The target can choose whether to try it.', { ...NEARBY, mental: false }],
     ['possession', 4000, 'The target becomes obsessed with an existing person and interprets ordinary details through that fixation.', NEARBY],
 ]);
 add('Mind', 'Identity and roles', [
@@ -140,8 +140,8 @@ add('Desires', 'Observation', [
     ['public use', 2200, 'The adult target develops a fantasy about unrestricted attention in a public setting.', NEARBY],
 ]);
 add('Dynamics', 'Power', [
-    ['dominance', null, 'The target wants to take the lead, set rules, and steer the scene in their own manner.'],
-    ['submission', null, 'The target wants to yield the lead and follow another participant’s direction when one is present.'],
+    ['dominance', 36500, 'The target wants to take the lead, set rules, and steer the scene in their own manner.'],
+    ['submission', 28300, 'The target wants to yield the lead and follow another participant’s direction when one is present.'],
     ['bdsm', 5200, 'The target develops an interest in negotiated power exchange and restraint.'],
     ['humiliation', 6700, 'The target becomes inclined to mock another participant or make themselves the butt of a joke, as appropriate.'],
     ['orgasm denial', 3200, 'The target becomes inclined to delay or deny climax as part of the current dynamic.', NEARBY],
@@ -149,7 +149,8 @@ add('Dynamics', 'Power', [
 add('Dynamics', 'Relationships', [
     ['netorare', 44700, ['The target believes a partner is being unfaithful and has a conflicted but intrigued reaction.', 'The target believes they are the unfaithful partner and enjoys the imagined betrayal.'], NEARBY],
     ['cheating', 29800, ['The target believes their partner is cheating and is distressed by it.', 'The target believes they are cheating and feels guilty or unhappy about it.'], NEARBY],
-    ['blackmail', 11700, ['The target believes another participant is blackmailing them.', 'The target believes they have leverage over another participant.'], NEARBY],
+    ['blackmail', 11700, 'A staged secret becomes a playful bargaining chip in a game the participants agreed to. The target decides whether to play along.', { ...NEARBY, mental: false }],
+    ['romance', 18600, 'The target grows more open to a romantic connection. Build it slowly through shared moments, with the other participant free to reciprocate.'],
     ['sister', 24700, ['The selected target is perceived as an adult stepsister.', 'The selected target’s established adult sister appears.'], NEARBY],
     ['brother', 2600, ['The selected target is perceived as an adult stepbrother.', 'The selected target’s established adult brother appears.'], NEARBY],
     ['milf', 54000, ['The adult target gains a mature maternal presence.', 'A confident mature woman approaches the selected target.'],
