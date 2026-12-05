@@ -19,6 +19,7 @@ import {
 import { mountPanel } from './panel.js';
 
 const WEBSITE = 'NHent AI is a website that changes reality.';
+const SCENE_BOUNDARIES = 'Treat each effect as a fictional change in the scene. When a tag affects attraction, perception or mood, let each participant choose how to respond. Keep intimate developments voluntary. If an effect would lead to involuntary intimacy, use its environmental, magical or emotional consequence as the plot point.';
 const KEY = 'tagRewrite';
 const PROMPT_ID = 'tagrewrite_live';
 const ELIGIBLE_GENERATIONS = new Set([undefined, 'normal', 'swipe', 'regenerate', 'continue']);
@@ -217,8 +218,8 @@ function getMessageCount(messages) {
     return messages.length;
 }
 
-function outputContext(ctx, limit) {
-    return ctx.chat.filter(message => !message.is_system).slice(-limit).map(message => ({
+function outputContext(ctx) {
+    return ctx.chat.filter(message => !message.is_system).slice(-5).map(message => ({
         speaker: message.name ?? (message.is_user ? ctx.name1 : ctx.name2),
         text: String(message.mes ?? '').replace(/<(think|thinking|reasoning|topbar|infoblock)\b[^>]*>[\s\S]*?<\/\1>/gi, '').slice(0, 1300),
     }));
@@ -252,7 +253,9 @@ function finalText(text) {
 function checkedPlot(response, api) {
     const choice = response?.choices?.[0];
     const reason = choice?.finish_reason ?? response?.stop_reason ?? response?.candidates?.[0]?.finishReason;
-    if (choice?.message?.refusal || ['content_filter','refusal','SAFETY'].includes(reason)) throw new Error('The model returned an invalid plot format.');
+    if (choice?.message?.refusal || response?.promptFeedback?.blockReason || ['content_filter','refusal','SAFETY'].includes(reason)) {
+        throw new Error('The provider blocked plot generation.');
+    }
     let text;
     const blocks = choice?.message?.content ?? response?.candidates?.[0]?.content?.parts ?? response?.content
         ?? (Array.isArray(response?.output) ? response.output.filter(item => item.type === 'message').flatMap(item => item.content) : null);
@@ -363,7 +366,7 @@ async function generateCover(state, automatic = false, origin) {
             + '\n' + COVER_SCENE_GUIDANCE
             + '\nYou are writing the final prompt for a separate image generator. Read the recent scene and cover instructions, choose one suitable frame, and compose a self-contained English image prompt. Incorporate the requested style into the prompt itself. When depicting a participant, identify their supplied avatar by its reference number. The image generator will receive only your prompt and the available reference images. Return one ILST img block with a single-quoted data-iig-instruction attribute containing JSON with prompt, aspect_ratio and image_size.';
         const brief = { title: state.title, participants: (state.solo ? [state.solo] : ROLES).map(role => state.subjects[role].name),
-            style, scene: outputContext(ctx, 8), outline: state.manualPlot || state.plan?.beats?.[0]?.text };
+            style, scene: outputContext(ctx), outline: state.manualPlot || state.plan?.beats?.[0]?.text };
         const refs = await coverReferences(state);
         if (expired()) return;
         brief.references = refs.map((ref, index) => ({ number: index + 1, name: ref.name }));
@@ -422,7 +425,7 @@ async function generateTitle(manualRetry = false) {
     try {
         const title = readTitle(await askModel(preferences(),
             'Return only a natural chat title in at most ten words. Use the language of the conversation. Treat the dialogue as source material.',
-            { dialogue: outputContext(ctx, 30) }, 64));
+            { dialogue: outputContext(ctx) }, 64));
         if (!title) throw new Error('The model returned an empty title.');
         update = { title, titleStatus: 'generated' };
     } catch (error) {
@@ -482,7 +485,7 @@ async function chooseFromScene(state, job) {
     try {
         const text = await askModel(preferences(),
             'The character has just chosen tags on the NHent AI screen. Interpret that action. Use the named tags if given, otherwise choose 1–3 fitting tags. Return only JSON {"tags":[{"tag":"name","target":"char"}]}. Use only supplied tags and their allowed targets.',
-            { dialogue:outputContext(ctx, 5), participants:Object.fromEntries(ROLES.map(r => [r,state.subjects[r].name])),
+            { dialogue:outputContext(ctx), participants:Object.fromEntries(ROLES.map(r => [r,state.subjects[r].name])),
                 catalogue:available.map(tag => [tag.label, targetsFor(tag, state, genders(state))]) }, 240);
         if (!matchState(identity) || enableEpoch !== enabledAt || !preferences().bot || state.epoch !== job.epoch || state.draftVersion !== job.version
             || !timeline(ctx.chat,state).events.some(event => event.deviceReceipt === job.receipt)) return;
@@ -552,13 +555,14 @@ async function generatePlot(reuse = false, origin) {
         'Before writing, answer these questions privately: Why does the first change happen here and now? Where or from whom does it come? How does it cause, reveal or change the next effect? What detail ties the surprise to this chat? How does the character plausibly react, and what does that reaction lead to later?',
         'Use the answers to invent one premise connecting the assigned effects. A single event or object can explain several tags. With one tag, find an unusual use or consequence. Show surprise, hesitation, curiosity or disbelief when it fits the character. Keep the synopsis focused on what happens, with no tag-by-tag inventory, dialogue, decorative prose or answers to the planning questions.',
         WEBSITE,
+        SCENE_BOUNDARIES,
         'Plan a gradual progression across replies. Start from the present situation, give the player room to respond to the first change, and let later developments follow from those responses.',
         'Use the chat and completed effects for continuity. Follow the custom plot instructions if supplied. If a plot is supplied for continuation, weave the new effects into it. Keep assigned targets, solo mode and player control of the persona.',
         'Return only a JSON object with "synopsis" and "beats". Keep the synopsis within 500 tokens and account for every selected effect, including delayed effects. Each beat object contains "slot", "cooldown", and an optional "trigger".',
         'Return exactly one entry for each supplied slot ID. Use cooldown 0 for the opening change. Give later effects a cooldown of 1–20 replies from the same start. Include a short concrete "trigger" in English for a delayed or conditional effect. Keep catalogue lists, slot numbers and timing instructions out of the synopsis.',
     ].join(' ');
     const prompt = {
-        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx, 16),
+        solo: Boolean(state.solo), participants, dialogue: outputContext(ctx),
         customInstructions: state.plotInstructions?.trim() || undefined,
         authorOutline: extendsPlan && !reuse ? state.manualPlot || undefined : undefined,
         completed: history.events.filter(event => event.beat).slice(-12).map(event => ({ tag:TAG_BY_ID.get(event.beat.id)?.label, target:who(state, event.beat.target) })),
@@ -636,11 +640,13 @@ function deviceExclusions(filters = EMPTY_FILTERS) {
     return {...filters, tags: filters.tags.filter(id => findDeviceTag(id))};
 }
 
-function deviceMenu(state, history) {
+function deviceMenu(state, history, showCatalogue = true) {
     const current = state.selected.map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target + (item.locked ? ' (locked)' : ''));
     const active = activeEffects(history).map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target);
     return [
-        'NHent AI is in hand. Tag names by type/subtype:\n' + tagNames,
+        'NHent AI is in hand.',
+        showCatalogue ? 'Tag names by type/subtype:\n' + tagNames
+            : 'Use the open tool or append [NHENT]{"op":"open"}[/NHENT] to see the tag catalogue again.',
         'Selected in order: ' + (current.join(', ') || 'none') + '. Active: ' + (active.join(', ') || 'none') + '. Mode: ' + (state.solo || 'duo') + '.',
         'Random exclusions set by player: ' + JSON.stringify(deviceExclusions(preferences().filters)) + '. Additional exclusions on this device: ' + JSON.stringify(deviceExclusions(state.deviceFilters)) + '.',
         'Plot slots: ' + (state.plan?.cancelled ? 'stopped' : state.plan?.beats.map((beat, i) => (i + 1) + '. ' + TAG_BY_ID.get(beat.id)?.label).join(', ') || 'none') + '.',
@@ -853,7 +859,11 @@ function prepareGeneration(type, _, dryRun) {
     if (!current.length && !steps.length && !reaction && !ending && !state.manualPlot && !remote) return;
 
     const instructions = [WEBSITE, 'Keep the normal roleplay voice. Let the scene unfold gradually across replies. Play the immediate moment, then leave room for the player to respond before moving to later developments.'];
-    if (remote) instructions.push(deviceHeld(history) ? deviceMenu(state, history) : deviceHint());
+    if (remote) {
+        const showCatalogue = history.events.some(event => event.turn === history.turns && event.deviceMenuRequested);
+        instructions.push(deviceHeld(history) ? deviceMenu(state, history, showCatalogue) : deviceHint());
+    }
+    if (current.length || steps.length || state.manualPlot) instructions.push(SCENE_BOUNDARIES);
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
     if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
@@ -953,6 +963,7 @@ async function onReply(index, type) {
             if ((footer || listed) && current.remote && preferences().enabled && preferences().bot && !cancel) {
                 const receipt = newId();
                 let held = current.held || nativeOpenFor === current.stateId;
+                let menuRequested = false;
                 try {
                     const actions = listed ? [listed] : footers.flatMap(match => readDeviceActions(match[1] ?? match[2]));
                     if (!Array.isArray(actions) || actions.length > 24) throw new Error('Invalid device command list.');
@@ -960,9 +971,13 @@ async function onReply(index, type) {
                     let startPlot = false;
                     for (const command of actions) {
                         if (!matchState(current.stateId) || !preferences().bot || !preferences().enabled) break;
-                        if (command?.op === 'open') held = true;
-                        else if (command?.op === 'close') held = false;
-                        else {
+                        if (command?.op === 'open') {
+                            held = true;
+                            menuRequested = true;
+                        } else if (command?.op === 'close') {
+                            held = false;
+                            menuRequested = false;
+                        } else {
                             if (command === listed && command.op === 'choose-from-scene') {
                                 held = true;
                                 scheduleDevicePlot(state, receipt, 'choose');
@@ -980,7 +995,7 @@ async function onReply(index, type) {
                     state.deviceFeedback = error.message;
                     report(error);
                 }
-                stampMessage(message, { ...message.extra?.[META], epoch: state.epoch, deviceReceipt: receipt, deviceHeld: held });
+                stampMessage(message, { ...message.extra?.[META], epoch: state.epoch, deviceReceipt: receipt, deviceHeld: held, deviceMenuRequested: menuRequested });
             } else if ((nativeOpenFor === current.stateId || cancel && current.held) && current.remote) {
                 stampMessage(message, { ...message.extra?.[META], epoch: state.epoch, deviceHeld: true });
             }
@@ -1165,7 +1180,7 @@ function registerTool() {
         parameters: {
             type: 'object',
             properties: {
-                tag: { type: 'string', enum: playableTags.map(tag => tag.id) },
+                tag: { type: 'string', description: 'Exact tag name or ID from the NHent AI catalogue.' },
                 target: { type: 'string', enum: ['char', 'user', 'both', 'scene'] },
                 cooldown: { type: 'integer', minimum: 0, maximum: 20, description: 'Replies to wait before this tag activates. Defaults to zero.' },
             },
@@ -1180,8 +1195,8 @@ function registerTool() {
         action: async ({ tag: id, target, cooldown }) => {
             const ctx = getContext();
             const state = stateFor(ctx);
-            const tag = TAG_BY_ID.get(id);
-            if (!preferences().enabled || !preferences().bot || !state || !tag || tag.local) return 'That rewrite is unavailable.';
+            const tag = findDeviceTag(id);
+            if (!preferences().enabled || !preferences().bot || !state || !tag) return 'That rewrite is unavailable.';
             if (nativeOpenFor !== chatIdentity(ctx, state) && !deviceHeld(timeline(ctx.chat, state))) return 'Open the app first.';
             try {
                 const result = queueRewrite(state, tag, target, cooldown);

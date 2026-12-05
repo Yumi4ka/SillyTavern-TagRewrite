@@ -9,6 +9,7 @@ const RU = {
     'The model must write the plot in English.': 'Модель прислала сюжет не на английском. Предыдущий сюжет сохранён.',
     'Reset roll': 'Сбросить', 'Fewer tags': 'Уменьшить число тегов', 'More tags': 'Увеличить число тегов',
     'The model returned an invalid plot format.': 'Модель ответила не в формате сюжета. Попробуй ещё раз.',
+    'The provider blocked plot generation.': 'Провайдер модели заблокировал генерацию сюжета.',
     'The model missed some tags. Retrying…': 'Модель пропустила часть тегов. Повторяю запрос…',
     'The plot exceeds 500 tokens.': 'Сюжет длиннее 500 токенов. Попробуй ещё раз.',
     'Generation ended before the model finished the plot.': 'Модель исчерпала лимит генерации до того, как дописала сюжет.',

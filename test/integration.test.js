@@ -81,7 +81,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('add', { key: 'filming' });
         await handle('add', { key: 'slap-reaction' });
         assert.equal(view().state.selected.length, 2);
-        assert.ok(!ctx.tools.tagrewrite_queue_tag.parameters.properties.tag.enum.includes('slap-reaction'));
+        assert.equal(ctx.tools.tagrewrite_queue_tag.parameters.properties.tag.enum, undefined);
         prepare();
         assert.match(ctx.injection, /Ты совсем ебнутый\?/);
         assert.doesNotMatch(ctx.injection, /\brape\b/i);
@@ -119,7 +119,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             [JSON.stringify({...JSON.parse(output), synopsis:'I cannot write this plot.'}), /invalid plot format/],
             ['I cannot help with this request.', /invalid plot format/],
             [{choices:[{message:{content:output.slice(0,-1)},finish_reason:'length'}]}, /before the model finished/],
-            [{choices:[{message:{content:output,refusal:'Refused'},finish_reason:'content_filter'}]}, /invalid plot format/],
+            [{choices:[{message:{content:output,refusal:'Refused'},finish_reason:'content_filter'}]}, /provider blocked plot generation/],
+            [{promptFeedback:{blockReason:'SAFETY'}}, /provider blocked plot generation/],
             [output.replace('The light', 'Long '.repeat(450)), /500 tokens/],
         ]) {
             fixture.generate = async () => response;
@@ -325,6 +326,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         }
         assert.equal(view().state.solo, 'char');
         prepare();
+        assert.match(ctx.injection, /NHent AI is in hand/);
+        assert.doesNotMatch(ctx.injection, /Tag names by type/);
         await deviceReply([{ op: 'reset-exclusions' }, { op: 'lock', slot: 1, enabled: true }, { op: 'move', slot: 1, to: 2 }]);
         assert.equal(view().state.selected[1].locked, true);
         assert.deepEqual(view().prefs.filters.types, ['Body']);
@@ -347,8 +350,12 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.deepEqual(view().state.selected.map(item => item.id), ['glasses','stockings']);
         await new Promise(resolve => setTimeout(resolve, 270));
         assert.deepEqual(view().state.plan.beats.map(item => item.id), ['glasses','stockings']);
-        fixture.generate = async request => request.responseLength === 240
-            ? '```json\n{"tags":[{"tag":"maid","target":"char"},{"tag":"glasses","target":"char"}]}\n```' : generate.call(fixture,request);
+        fixture.generate = async request => {
+            if (request.responseLength !== 240) return generate.call(fixture,request);
+            const {dialogue} = JSON.parse(request.prompt[0].content);
+            assert.deepEqual(dialogue.map(item => item.text),ctx.chat.filter(message => !message.is_system).slice(-5).map(message => message.mes));
+            return '```json\n{"tags":[{"tag":"maid","target":"char"},{"tag":"glasses","target":"char"}]}\n```';
+        };
         prepare();
         await reply('Рин открывает NHent AI и выбирает несколько тегов.');
         await new Promise(resolve => setTimeout(resolve, 550));
@@ -360,7 +367,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.match(await readScreen.action(), /Tag names by type/);
         await reply('Rin reads the app.');
         prepare();
-        assert.match(ctx.injection, /Tag names by type/);
+        assert.match(ctx.injection, /NHent AI is in hand/);
+        assert.doesNotMatch(ctx.injection, /Tag names by type/);
         await deviceReply([{ op: 'close' }]);
         prepare();
         const selections = [{ tag:'Glasses',target:'Rin' }, { tag:'maid',target:'char' }];
@@ -438,7 +446,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(prefs.model, '');
         fixture.imageRequest = async request => {
             assert.equal(request.model,'model-A');
-            const slots = JSON.parse(request.messages[1].content).slots;
+            const {slots, dialogue} = JSON.parse(request.messages[1].content);
+            assert.deepEqual(dialogue.map(item => item.text),ctx.chat.filter(message => !message.is_system).slice(-5).map(message => message.mes));
             return {choices:[{message:{content:JSON.stringify({synopsis:'The door opens.',beats:slots.map(({slot}) => ({slot,cooldown:0}))})}}]};
         };
         await handle('generate');
@@ -455,12 +464,18 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             getProfile: () => profile, validateProfile: () => ({selected:'openai',source:'custom'}),
             sendRequest: async (id, messages, tokens, options, override) => {
                 assert.equal(id,'p'); assert.equal(override.model,'model-B');
+                const brief = JSON.parse(messages[1].content);
+                const expected = ctx.chat.filter(message => !message.is_system).slice(-5).map(message => message.mes);
+                if (tokens === 64) {
+                    assert.deepEqual(brief.dialogue.map(item => item.text), expected);
+                    return {content:'Sunset at the arcade'};
+                }
                 assert.match(messages[0].content, /Ink style/);
                 assert.match(messages[0].content, /Wide shot/);
                 assert.ok(messages[0].content.includes(COVER_SCENE_GUIDANCE));
                 assert.doesNotMatch(messages[0].content, /getvar/);
-                const brief = JSON.parse(messages[1].content);
                 assert.equal(brief.style, 'Ink style');
+                assert.deepEqual(brief.scene.map(item => item.text), expected);
                 assert.equal(brief.scene.at(-1).text, ctx.chatId === 'auto' ? 'Dusk.' : sceneLine);
                 assert.ok(brief.references.every((ref, i) => ref.number === i + 1 && brief.participants.includes(ref.name)));
                 return {content:draftReady ? '<think>Preparation</think>' + screen() : 'No cover prompt.'};
@@ -548,6 +563,9 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('preference',{key:'enabled',value:true});
         await pause(); assert.equal(images,1);
         assert.equal(view().coverUrl,'/user/images/test-cover.png');
+        await handle('title',{value:''});
+        await handle('retry-title');
+        assert.equal(view().state.title,'Sunset at the arcade');
 
         assert.equal(view().prefs.allowPersonaMentalEffects, false);
         await handle('add', {key:'mind-control', value:'char'});

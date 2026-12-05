@@ -98,7 +98,7 @@ add('Mind', 'Emotion and attitude', [
     ['yandere', 2900, 'The target becomes intensely possessive and obsessive toward a person already important to them.', NEARBY],
 ]);
 add('Mind', 'Perception and compulsion', [
-    ['mind control', 25300, ['The target is influenced by a magical suggestion.', 'An outside magical presence attempts to steer the target’s behavior.'], { ...NEARBY, awareness: 'unaware' }],
+    ['mind control', 25300, ['A hypnotic suggestion makes an ordinary detail seem unexpectedly important to the target.', 'A magical presence makes a harmless idea feel unusually persuasive to the target. Leave the response up to them.'], { ...NEARBY, awareness: 'unaware' }],
     ['mind break', 22500, 'The target accepts a particular absurd contradiction as entirely normal and rationalizes clear inconsistencies.', { awareness: 'unaware' }],
     ['drugs', 12900, 'A clearly marked fictional potion appears. Its effect is disclosed up front. The target can choose whether to try it.', { ...NEARBY, mental: false }],
     ['possession', 4000, 'The target becomes obsessed with an existing person and interprets ordinary details through that fixation.', NEARBY],
@@ -136,8 +136,8 @@ add('Desires', 'Attraction', [
 ]);
 add('Desires', 'Observation', [
     ['exhibitionism', 20400, 'The target develops a desire to be seen in a suitably private or consensual adult setting.'],
-    ['voyeurism', 4300, 'The target develops an urge to observe an intimate scene.'],
-    ['public use', 2200, 'The adult target develops a fantasy about unrestricted attention in a public setting.', NEARBY],
+    ['voyeurism', 4300, 'The target becomes curious about watching a private performance where the performers have welcomed spectators.'],
+    ['public use', 2200, 'The adult target enjoys being the focus of attention and wonders about volunteering for a performance with an invited audience.', NEARBY],
 ]);
 add('Dynamics', 'Power', [
     ['dominance', 36500, 'The target wants to take the lead, set rules, and steer the scene in their own manner.'],
@@ -165,14 +165,14 @@ add('Entities', 'Visitors', [
     ['selfcest', 1400, 'An adult magical double of the selected target appears and attempts to charm them.', { target:'person' }],
 ], ENTITY);
 add('Entities', 'Creatures', [
-    ['tentacles', 25800, 'An unexpected, hostile tentacled creature arrives with a reproductive motive. Use its arrival as the change and let characters react.'],
+    ['tentacles', 25800, 'A tentacled creature enters the scene and reaches for a nearby object. Give it a motive that fits the setting and leave the characters room to respond.'],
     ['monster', 8500, 'One or more monsters arrive. Choose forms and motives that suit this setting.'],
-    ['slime', 2000, 'A curious magical slime appears and tries to infiltrate every opening it encounters.'],
+    ['slime', 2000, 'A curious magical slime slips through gaps in the setting, leaving sticky, luminous trails across objects it investigates.'],
 ], ENTITY);
 add('Scene', 'Props and constraints', [
     ['sex toys', 44700, ['A toy materializes nearby.', 'The target discovers a toy already present on them.', 'The target develops a sudden desire to use a toy.'], NEARBY],
-    ['bondage', 61300, 'The target finds themselves magically restrained when the scene supports it.', NEARBY],
-    ['shibari', 5600, ['Decorative ropes appear nearby.', 'The target finds themselves in a decorative rope arrangement when the context fits.'], NEARBY],
+    ['bondage', 61300, 'A set of magical restraints appears nearby. The target can choose to try them and release them at any time.', NEARBY],
+    ['shibari', 5600, ['Decorative ropes appear nearby.', 'The target is offered a decorative, removable rope arrangement to try if interested.'], NEARBY],
     ['condom', 17900, 'Make use of a condom mandatory for any applicable activity in the current scene.'],
     ['no penetration', 11000, 'All activity in the scene avoids penetration. This rule remains in effect while the tag is active.', { ...SCENE, constraint: true }],
 ]);
