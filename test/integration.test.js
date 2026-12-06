@@ -104,6 +104,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await assert.rejects(() => handle('generate'), /Set gender/);
         await handle('gender', { key: 'char', value: 'female' });
         await handle('gender', { key: 'user', value: 'male' });
+        view().state.selected[1].cooldown = 6;
         await handle('generate');
         assert.equal(requests.length, 1);
         assert.equal(requests[0].responseLength, 6000);
@@ -120,7 +121,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.deepEqual(parsedExample.beats.map(({cooldown, trigger}) => ({cooldown, trigger})), [
             {cooldown:0, trigger:''}, {cooldown:3, trigger:'Rin lifts the lid'},
         ]);
-        assert.match(requests[0].systemPrompt, /gradual progression across replies/);
+        assert.match(requests[0].systemPrompt, /Start ready effects in the opening reply/);
         assert.doesNotMatch(requests[0].systemPrompt, /pornographic|nhentai|adult video/i);
         const firstPlot = view().state.manualPlot;
         const firstPlan = view().state.plan;
@@ -128,6 +129,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         assert.equal(view().state.plotDraft, firstPlot);
         const { slots } = JSON.parse(requests[0].prompt[0].content);
         assert.deepEqual(slots.map(slot => slot.slot), [1, 2]);
+        assert.deepEqual(slots.map(slot => slot.requestedCooldown), [0, 6]);
         assert.ok(slots.every(slot => slot.effect && slot.target && !('tag' in slot)));
         assert.match(slots[0].effect, /glasses settle/i);
         const generate = fixture.generate;
@@ -235,12 +237,12 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
             assert.equal(brief.slots.length, 3);
             assert.match(brief.slots[2].effect, /only their work history and how they see this encounter/);
             assert.ok(!request.prompt[0].content.includes(firstPlot));
-            return JSON.stringify({synopsis: synopsis + ' ' + newScene, beats: [...plotBeats, {slot:3, cooldown:0, excerpt:newScene}]});
+            return JSON.stringify({synopsis: synopsis + ' ' + newScene, beats: [...plotBeats, {slot:3, cooldown:1, excerpt:newScene}]});
         };
         await handle('generate');
         prepare();
         assert.match(ctx.injection, /Carry over the established setting, props, appearance, clothes and personality/);
-        assert.match(ctx.injection, /Slot 3: prostitution \(Rin\).*only their work history/);
+        assert.match(ctx.injection, /Slot 3: prostitution \(Rin\).*only their work history.*Apply now/);
         listeners.get('GENERATION_STOPPED')();
         await handle('skip', {index:2});
 
@@ -377,10 +379,16 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         prepare(); assert.match(ctx.injection, /takes or opens/);
         listeners.get('GENERATION_STOPPED')();
 
-        await handle('add', { key: 'glasses' });
-        await handle('plot-draft', {value:'Rin tries on the glasses.'});
-        prepare(); assert.match(ctx.injection, /Apply now/);
-        reply('The frames appear.');
+        await handle('add', { key:'sister', value:'char' });
+        await handle('add', { key:'brother', value:'user' });
+        const requestsBeforeSelection = requests.length;
+        assert.equal(view().state.plotDraft, '');
+        prepare();
+        assert.match(ctx.injection, /Slot 1: stepsister \(Rin\).*parents’ marriage.*Apply now/);
+        assert.match(ctx.injection, /Slot 2: stepbrother \(Ari\).*parents’ marriage.*Apply now/);
+        await reply('The family connection suddenly feels different.');
+        assert.equal(view().active.length, 2);
+        assert.equal(requests.length, requestsBeforeSelection);
         assert.equal(view().clock, null);
         await handle('cancel-all');
         prepare(); assert.match(ctx.injection, /return to normal/);
@@ -389,6 +397,7 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         // Independent delays start together. Reset one while another tag is already ready.
         await handle('add', { key:'glasses' });
         await handle('add', { key:'stockings', value:'user' });
+        view().state.selected[1].cooldown = 6;
         await handle('generate');
         assert.equal(JSON.parse(requests.at(-1).prompt[0].content).authorOutline, undefined);
         assert.equal(view().waiting[0].wait, 6);
@@ -522,6 +531,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         const prefs = view().prefs;
         const draftedPrompt = 'Reference 1 stands at the arcade entrance, drawn in blue ink with crisp shadows.';
         const sceneLine = 'Rin waits for the last tram outside the arcade.';
+        const coverOutline = 'Rin finds a painted staircase behind a locked door.';
+        const autoOutline = 'Rin crosses an empty station under a yellow lamp.';
         const calls = [];
         const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
         globalThis.fetch = async (url, opts) => {
@@ -593,13 +604,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
                 assert.ok(messages[0].content.includes(COVER_SCENE_GUIDANCE));
                 assert.doesNotMatch(messages[0].content, /getvar/);
                 assert.equal(brief.style, 'Ink style');
-                assert.deepEqual(brief.scene.map(item => item.text), expected);
-                assert.equal(brief.scene.at(-1).text, ctx.chatId === 'auto' ? 'Dusk.' : sceneLine);
-                assert.equal(brief.outline, undefined);
-                assert.deepEqual(brief.activeEffects, ctx.chatId === 'auto' ? [] : [
-                    {target:'Rin', effect:'Glasses settle on the bridge of their nose.'},
-                    {target:'Rin', effect:'They want others to see them naked.'},
-                ]);
+                assert.equal(brief.outline, ctx.chatId === 'auto' ? autoOutline : coverOutline);
+                assert.deepEqual(Object.keys(brief).sort(), ['outline', 'participants', 'references', 'style']);
                 assert.ok(brief.references.every((ref, i) => ref.number === i + 1 && brief.participants.includes(ref.name)));
                 if (explicitDrafts > 0) {
                     explicitDrafts--;
@@ -628,9 +634,10 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         await handle('cover-preset',{value:studioId});
         assert.equal(prefs.imageConnection.model,'');
         await handle('clear');
+        await assert.rejects(() => handle('generate-cover'), /Add a plot in the Plot field/);
         await handle('add', {key:'glasses', value:'char'});
         await handle('add', {key:'exhibitionism', value:'char'});
-        await handle('plot-draft', {value:'An old location outside the current scene.'});
+        await handle('plot-draft', {value:coverOutline});
         prepare();
         await reply(sceneLine);
         const callsBeforeDraft = calls.length;
@@ -699,6 +706,8 @@ test('Tavern events and image generation keep reactions, plots, and covers in th
         ctx.chat.push({mes:'Dusk.'}); listeners.get('MESSAGE_SENT')();
         await pause(); assert.equal(images,0); assert.equal(view().state,null);
         await handle('preference',{key:'enabled',value:true});
+        await pause(); assert.equal(images,0);
+        await handle('plot-draft', {value:autoOutline});
         await pause(); assert.equal(images,1);
         assert.equal(view().coverUrl,'/user/images/test-cover.png');
         await handle('title',{value:''});

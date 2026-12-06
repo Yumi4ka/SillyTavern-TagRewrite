@@ -21,6 +21,7 @@ const RU = {
     'No models returned. Check the endpoint, API type and key.': 'Список моделей пуст. Проверь адрес API, тип подключения и ключ.',
     'The image API did not return an inline image.': 'Сервис не прислал изображение.',
     'Connect the cover API and select a model in Extensions → NHent AI.': 'Открой «Расширения → NHent AI», подключи API обложек и выбери модель.',
+    'Add a plot in the Plot field to generate a cover.': 'Для обложки сначала заполни поле «Сюжет».',
     'The tag selection changed. Generate a new plot with the current selection.': 'Пока модель отвечала, сюжет или теги изменились. Можно запустить генерацию ещё раз.',
     'Connect': 'Подключить', 'Connected': 'Подключено', 'Connecting…': 'Подключаю…', 'Select a model': 'Выбрать модель',
     'Model': 'Модель', 'API type': 'Тип API', 'Illustration style': 'Стиль иллюстрации',
