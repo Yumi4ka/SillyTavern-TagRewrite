@@ -26,7 +26,7 @@ export class ExplicitCoverPromptError extends Error {
 const explicitCoverTerms = [
     /\b(?:nudes?|nudity|naked(?:ness)?|sex(?:ual(?:ly)?)?|porn(?:o|ographic)?|genitals?|penis(?:es)?|vaginas?|vaginal|nipples?|semen|cum(?:shot|flation)?|orgasms?)\b/i,
     /\b(?:masturbat(?:e|es|ing|ion)|blowjobs?|cunnilingus|deepthroat(?:ing)?|fisting|fellatio|pegging|anilingus|anal(?:ly)?|gangbang|cervical penetration|strap[- ]on|squirting)\b/i,
-    /\b(?:glory[- ]hole|ahegao|futanari|cuntboy|bdsm|gokkun|netorare|enema)\b/i,
+    /\b(?:glory[- ]hole|ahegao|futanari|cuntboy|pussyboy|bdsm|gokkun|netorare|enema)\b/i,
 ];
 
 export function illustration(text) {

@@ -162,6 +162,12 @@ function stateFor(ctx = getContext()) {
         saveChatDebounced();
     }
     startHistory(ctx, state);
+    if (state.selected.some(item => !TAG_BY_ID.has(item.id))) {
+        state.selected = state.selected.filter(item => TAG_BY_ID.has(item.id));
+        state.draftVersion++;
+        recordHistory(ctx, state);
+        saveChatDebounced();
+    }
     const pending = prefs.deferred[identity];
     if (pending) {
         if (pending.title && (!pending.title.anchor || findAnchor(ctx,pending.title.anchor)) && !state.title && state.titleStatus !== 'manual') {
@@ -667,15 +673,22 @@ function deviceExclusions(filters = EMPTY_FILTERS) {
 }
 
 function deviceMenu(state, history, showCatalogue = true) {
-    const current = state.selected.map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target + (item.locked ? ' (locked)' : ''));
+    const current = state.selected.flatMap((item, index) => {
+        const tag = TAG_BY_ID.get(item.id);
+        return tag ? [(index + 1) + '. ' + tag.label + ' / ' + item.target + (item.locked ? ' (locked)' : '')] : [];
+    });
     const active = activeEffects(history).map((item, index) => (index + 1) + '. ' + TAG_BY_ID.get(item.id)?.label + ' / ' + item.target);
+    const slots = state.plan?.beats.flatMap((beat, index) => {
+        const tag = TAG_BY_ID.get(beat.id);
+        return tag ? [(index + 1) + '. ' + tag.label] : [];
+    });
     return [
         'NHent AI is in hand.',
         showCatalogue ? 'Tag names by type/subtype:\n' + tagNames
             : 'Use the open tool or append [NHENT]{"op":"open"}[/NHENT] to see the tag catalogue again.',
         'Selected in order: ' + (current.join(', ') || 'none') + '. Active: ' + (active.join(', ') || 'none') + '. Mode: ' + (state.solo || 'duo') + '.',
         'Random exclusions set by player: ' + JSON.stringify(deviceExclusions(preferences().filters)) + '. Additional exclusions on this device: ' + JSON.stringify(deviceExclusions(state.deviceFilters)) + '.',
-        'Plot slots: ' + (state.plan?.cancelled ? 'stopped' : state.plan?.beats.map((beat, i) => (i + 1) + '. ' + TAG_BY_ID.get(beat.id)?.label).join(', ') || 'none') + '.',
+        'Plot slots: ' + (state.plan?.cancelled ? 'stopped' : slots?.join(', ') || 'none') + '.',
         'Choosing tags must update the real app. Use the select-and-generate tool if available. Otherwise append [NHENT]{"op":"select","tags":[{"tag":"glasses","target":"char"}]}[/NHENT] with your actual choices. Selecting or rolling tags starts a plot automatically. Narrating a click alone does not operate the screen.',
         'If structured commands cannot be emitted, finish with one line: Selected tags: name, name. Use only tag names you actually chose. This selects the default targets.',
         'For other operations put a JSON command or array inside one [NHENT]…[/NHENT] block, e.g. [NHENT]{"op":"random","count":4}[/NHENT].',
@@ -908,8 +921,11 @@ function prepareGeneration(type, _, dryRun) {
     if (current.length || steps.length || state.manualPlot) instructions.push(SCENE_BOUNDARIES);
     if (current.length) instructions.push('Currently in force:\n' + current.map(beat => '- ' + realityLine(state, beat)).join('\n'));
     if (state.solo) instructions.push('This is a solo scene centered on ' + who(state, state.solo) + '.');
-    if (ending) instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply. Former effects: '
-        + ending.effects.map(beat => who(state, beat.target) + ' — ' + TAG_BY_ID.get(beat.id)?.label).join(', '));
+    if (ending) {
+        const former = ending.effects.filter(beat => TAG_BY_ID.has(beat.id)).map(beat => rewriteLabel(state, beat));
+        instructions.push('All queued rewrites have stopped. The magic ends and any changes in force wear off. Work the return to normal into the action of this reply.'
+            + (former.length ? ' Former effects: ' + former.join(', ') : ''));
+    }
     if (!ending && state.manualPlot) {
         instructions.push('Author’s plot for this chat. Use the outline as a direction for later replies. Stay with the current moment and respect the scheduled timing:\n' + state.manualPlot);
         const completed = state.plan && history.events.filter(event => event.planId === state.plan.id && TAG_BY_ID.get(event.beat?.id)?.duration === 'event');

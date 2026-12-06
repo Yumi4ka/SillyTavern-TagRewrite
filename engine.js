@@ -38,7 +38,7 @@ function pick(items, random) {
 export function randomSelection(state, genders, filters, count, random = Math.random, active = []) {
     const excluded = tag => filters.types.includes(tag.type) || filters.subtypes.includes(tag.type + '/' + tag.subtype)
         || filters.tags.includes(tag.id);
-    const locked = state.selected.filter(item => item.locked && !TAG_BY_ID.get(item.id)?.local);
+    const locked = state.selected.filter(item => item.locked && TAG_BY_ID.has(item.id) && !TAG_BY_ID.get(item.id).local);
     const blocked = locked.map(item => TAG_BY_ID.get(item.id)).find(tag => tag && excluded(tag));
     if (blocked) return { error: 'excluded-lock', tag: blocked.label };
     const lockedTypes = new Set(locked.map(item => TAG_BY_ID.get(item.id)?.type));
@@ -196,7 +196,7 @@ export function pendingBeats(state, history) {
     const done = new Set(history.events.filter(event => event.planId === plan.id).map(event => event.index));
     const elapsed = Math.max(0, history.turns - (plan.startTurn ?? history.turns));
     return plan.beats.flatMap((beat, index) => {
-        if (done.has(index) || plan.skipped.includes(index)) return [];
+        if (!TAG_BY_ID.has(beat.id) || done.has(index) || plan.skipped.includes(index)) return [];
         const wait = Math.max(0, (beat.cooldown ?? 0) - elapsed);
         return [{ index, planId:plan.id, beat, wait }];
     });

@@ -18,6 +18,8 @@ test('the catalogue has unique tag IDs and the local reaction is never planned',
     assert.equal(TAG_BY_ID.get('foot-licking').label, 'foot fetish');
     assert.equal(TAG_BY_ID.get('orgasm-denial').label, 'edging');
     assert.equal(TAG_BY_ID.get('drugs').label, 'intoxication');
+    assert.equal(TAG_BY_ID.get('cuntboy').label, 'pussyboy');
+    for (const id of ['brain-fuck', 'cumflation', 'glory-hole']) assert.equal(TAG_BY_ID.has(id), false);
 });
 
 test('a roll returns the requested number of distinct eligible types', () => {
@@ -65,7 +67,18 @@ test('gender-sensitive effects and solo variants resolve independently', () => {
     assert.equal(snapshotSelection([selected('milf', 'user')], () => 0.9, true)[0].effect, tag.soloEffect);
     assert.notEqual(tag.soloEffect, tag.effect[1]);
     assert.deepEqual(targetsFor(TAG_BY_ID.get('sister'), state, profiles), []);
-    assert.deepEqual(targetsFor(TAG_BY_ID.get('glory-hole'), state, profiles), []);
+});
+
+test('a saved plan skips removed tags and keeps the remaining slot indexes', () => {
+    const state = create();
+    const [glasses] = snapshotSelection([selected('glasses')]);
+    state.plan = {
+        id: 'saved-plan', startTurn: 0, skipped: [],
+        beats: [{id:'brain-fuck', target:'char', effect:'Legacy effect'}, glasses],
+    };
+    const next = nextBeat(state, timeline([], state));
+    assert.equal(next.index, 1);
+    assert.equal(next.beat.id, 'glasses');
 });
 
 test('conditional transformations retain their cues and respect no penetration', () => {

@@ -67,7 +67,7 @@ add('Body', 'Anatomy', [
     ['inverted nipples', 7900, 'Their nipples turn inward.'],
     ['nipple fuck', 3400, 'Their nipples develop small, flexible openings. They notice the change first.'],
     ['smegma', 3000, 'Secretions appear around their genitals.'],
-    ['cuntboy', 520, 'His penis is replaced by a vagina. Everything else stays the same.', { gender: 'male' }],
+    ['pussyboy', 520, 'His penis is replaced by a vagina. Everything else stays the same.', { id: 'cuntboy', gender: 'male' }],
 ]);
 add('Body', 'Transformations', [
     ['gender bender', 17300, 'Their body takes on different physical sex traits and their presentation shifts to match.'],
@@ -90,7 +90,6 @@ add('Body', 'Physical reactions', [
     ['all the way through', 1400, 'Something visibly passes right through their body. Show what it is and how the scene makes it possible.', { ...NEARBY, ...EVENT, penetration: true }],
     ['enema', 5800, 'Magic fills their belly with thick pink gel. They want to release it, and it comes out in one long piece that feels good to pass.', { ...NEARBY, ...EVENT }],
     ['multiple orgasms', 5000, 'They can climax several times in a row.'],
-    ['cumflation', 3300, 'Semen builds up inside them in enough volume to make their belly round out slightly.', NEARBY],
 ]);
 add('Body', 'Reproduction', [
     ['pregnant', 21200, 'An event in the scene causes a pregnancy. Their belly starts to grow gradually over several replies.', NEARBY],
@@ -109,7 +108,6 @@ add('Mind', 'Perception and compulsion', [
     ['mind break', 22500, 'Their old sense of self fades. They happily become someone else’s plaything.', { awareness: 'unaware' }],
     ['intoxication', 12900, 'A substance makes them feel tipsy. They stay able to think, refuse and act for themselves.', { ...NEARBY, id: 'drugs' }],
     ['possession', 4000, 'They adore one person. They want to stay together forever, have that person’s love all to themselves and even drink their bodily fluids.', NEARBY],
-    ['brain fuck', 761, 'They feel a deep, pleasurable sensation as if something is stimulating them inside their brain.'],
 ]);
 add('Mind', 'Identity and roles', [
     ['prostitution', 13000, 'They work as a sex worker and see the current encounter as a client visit. The rewrite changes only their work history and how they see this encounter. Keep the work history in the background.'],
@@ -190,7 +188,6 @@ add('Scene', 'Props and constraints', [
     ['shibari', 5600, ['Shibari ropes appear nearby.', 'Someone offers to tie them in shibari.'], NEARBY],
     ['condom', 17900, 'A condom is required whenever the current activity calls for one.'],
     ['no penetration', 11000, 'Avoid penetration of any kind while this effect is active.', { ...SCENE, constraint: true }],
-    ['glory hole', 543, 'A waist-high hole appears in a wall or partition for anonymous intimacy between willing adults.', { ...SCENE, multiplayer: true }],
 ]);
 add('Scene', 'Events', [
     ['filming', 13600, ['They suddenly discover they were being filmed.', 'They feel an urge to start filming.'], NEARBY],
